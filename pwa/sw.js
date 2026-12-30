@@ -30,10 +30,13 @@ self.addEventListener('notificationclick', (e) => {
 
 // Pages come from the network, so a new version shows right away. Without a connection, the saved one opens.
 const openPage = async (request) => {
+  const getSaved = () => caches.match('/', { cacheName: APP_CACHE });
   try {
-    return await fetch(request);
+    const response = await fetch(request);
+    const isServerDown = response.status === 429 || response.status >= 500;
+    return isServerDown ? await getSaved() || response : response;
   } catch (error) {
-    const saved = await caches.match('/', { cacheName: APP_CACHE });
+    const saved = await getSaved();
     if (saved) return saved;
     throw error;
   }

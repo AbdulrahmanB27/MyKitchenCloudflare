@@ -1142,6 +1142,62 @@ async function handleFamilyLinks(request: Request, env: Env) {
     return errorResponse("Not Found", 404);
 }
 
+// 10. The app's page, with a preview of the recipe when it's opened from a share link
+
+const escapeHtml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+function getPreviewImage(image: unknown, origin: string): string | null {
+    if (typeof image !== 'string') return null;
+    const uploaded = image.match(/\/api\/images\?key=[a-zA-Z0-9._-]+/); // Also when it was saved with an older address
+    if (uploaded) return origin + uploaded[0];
+    if (/^\/samples\/[a-z-]+\.webp$/.test(image)) return origin + image;
+    return /^https:\/\/\S+$/.test(image) ? image : null;
+}
+
+// Swaps the page's own title and preview tags (between the "preview" comments in index.html) for the recipe's
+function addRecipePreview(html: string, recipe: any, url: URL): string {
+    const title = escapeHtml(String(recipe.name || 'Recipe').slice(0, 120));
+    const minutes = (Number(recipe.prepTime) || 0) + (Number(recipe.cookTime) || 0);
+    const facts = [minutes > 0 ? `${minutes} minutes` : '', Number(recipe.servings) > 0 ? `serves ${Number(recipe.servings)}` : ''].filter(Boolean).join(', ');
+    const description = escapeHtml((String(recipe.description || '').trim() || `A recipe on MyKitchen${facts ? `: ${facts}` : ''}.`).slice(0, 250));
+    const image = getPreviewImage(recipe.image, url.origin);
+    const tags = [
+        `<title>${title} | MyKitchen</title>`,
+        `<meta name="description" content="${description}" />`,
+        `<meta name="robots" content="noindex" />`, // Only for people who have the link
+        `<meta property="og:type" content="article" />`,
+        `<meta property="og:site_name" content="MyKitchen" />`,
+        `<meta property="og:title" content="${title}" />`,
+        `<meta property="og:description" content="${description}" />`,
+        `<meta property="og:image" content="${escapeHtml(image || `${url.origin}/og-image.jpg`)}" />`,
+        `<meta name="twitter:card" content="summary_large_image" />`
+    ];
+    return html.replace(/<!-- preview -->[\s\S]*?<!-- \/preview -->/, () => tags.join('\n    '));
+}
+
+async function handlePage(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+    const recipeId = url.searchParams.get('recipeId');
+    if (request.method !== 'GET' || !recipeId) return env.ASSETS.fetch(request);
+
+    try {
+        await ensureSchema(env);
+        const token = url.searchParams.get('share');
+        const recipe = token ? await getRecipeByShareToken(env, recipeId, token) : await getRecipeByIdOnly(env, recipeId);
+        if (recipe) {
+            const page = await env.ASSETS.fetch(new Request(`${url.origin}/`));
+            if (page.ok) {
+                return new Response(addRecipePreview(await page.text(), recipe, url), {
+                    headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' }
+                });
+            }
+        }
+    } catch (e) {
+        console.warn("No preview for this link:", e); // The app itself still opens
+    }
+    return env.ASSETS.fetch(request);
+}
+
 // --- Main Router ---
 
 export default {
@@ -1152,6 +1208,9 @@ export default {
             if (request.method === "OPTIONS") {
                 return new Response(null, { headers: corsHeaders });
             }
+
+            // The app's page. Cloudflare serves every other file itself (see "assets" in wrangler.json).
+            if (url.pathname === '/' && env.ASSETS) return await handlePage(request, env);
 
             // Health check route
             if (url.pathname === '/api/health' || url.pathname === '/health') {
@@ -1180,22 +1239,6 @@ export default {
             if (url.pathname.startsWith('/api/vote_sessions')) return await handleVoteSessions(request, env);
             if (url.pathname.startsWith('/api/votes')) return await handleVotes(request, env);
             if (url.pathname.startsWith('/api/images')) return await handleImages(request, env);
-
-            // Default fallback for SPA (Single Page Application)
-            // If the URL doesn't match an API route and we are in a worker that serves assets,
-            // we should let Cloudflare handle it or serve index.html if it's a browser request.
-            if (env.ASSETS) {
-                // If it's not an API request, return index.html for SPA routing
-                const indexUrl = new URL(url);
-                indexUrl.pathname = '/index.html';
-                const indexReq = new Request(indexUrl, request);
-                try {
-                    return await env.ASSETS.fetch(indexReq);
-                } catch (assetErr) {
-                    // Fallback to 404 if asset fetching fails
-                    return new Response("Not Found", { status: 404, headers: corsHeaders });
-                }
-            }
 
             return new Response("Not Found", { status: 404, headers: corsHeaders });
         } catch (e: any) {

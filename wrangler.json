@@ -3,7 +3,9 @@
   "name": "mykitchen",
   "main": "worker.ts",
   "assets": {
-    "directory": "./dist"
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": ["/"]
   },
   "compatibility_date": "2025-02-04",
   "observability": {

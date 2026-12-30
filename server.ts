@@ -8,10 +8,13 @@ async function startServer() {
   const PORT = 3000;
 
   // Initialize Wrangler Cloudflare bindings (D1 Database, R2, etc.)
+  // This is a local copy in .wrangler/, never the live database.
   let proxyEnv: any = null;
+  let proxyCtx: any = { waitUntil() {}, passThroughOnException() {} };
   try {
     const proxy = await getPlatformProxy();
     proxyEnv = proxy.env;
+    proxyCtx = proxy.ctx;
   } catch (err) {
     console.warn("Failed to initialize Wrangler platform proxy:", err);
   }
@@ -66,7 +69,7 @@ async function startServer() {
         duplex: 'half'
       });
 
-      const webRes = await worker.fetch(webReq, proxyEnv || {});
+      const webRes = await worker.fetch(webReq, proxyEnv || {}, proxyCtx);
 
       res.status(webRes.status);
       webRes.headers.forEach((value, key) => {
@@ -93,7 +96,7 @@ async function startServer() {
   } else {
     const distPath = path.join(process.cwd(), "dist");
     app.use(express.static(distPath));
-    app.get("*", (req, res) => {
+    app.use((req, res) => {
       res.sendFile(path.join(distPath, "index.html"));
     });
   }

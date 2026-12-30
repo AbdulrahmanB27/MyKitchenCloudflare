@@ -33,19 +33,14 @@ export default defineConfig({
   optimizeDeps: {
     include: ['framer-motion', 'react', 'react-dom'],
   },
+  // "npm run dev" runs the app and its server together (see server.ts).
+  // With "npm run vite" for the app alone, run "npx wrangler dev" beside it for the server.
   server: {
     host: '0.0.0.0',
     port: 3000,
     strictPort: true,
-    hmr: {
-      clientPort: 443, // Run on 443 because the environment is behind HTTPS proxy
-    },
     proxy: {
-      '/api': {
-        target: 'https://ais-pre-wcezktn6y3u7ylhpagfte7-108186802350.us-east1.run.app',
-        changeOrigin: true,
-        secure: false,
-      }
+      '/api': 'http://localhost:8787'
     }
   }
 });

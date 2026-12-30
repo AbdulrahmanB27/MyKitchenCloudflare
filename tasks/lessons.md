@@ -17,5 +17,7 @@ When a user pastes their invitation link directly into the app:
 3. It extracts the temporary or family token parameters from the query string and proceeds to register/join.
 4. It reloads the layout via a standard window location replace, fully resetting the database module to bind immediately to the newly resolved server domain on all future actions.
 
+**Changed in December 2026:** step 2 is gone, because a link could send sign-ins to someone else's server. The app now only talks to its own address, or to `defaultBackendUrl` in `config.ts` when it runs as an installed app. A pasted link only supplies its code.
+
 ### Rule
 Avoid hardcoding stale test servers as fallbacks in hybrid mobile shells. Always provide a simple, reliable, user-facing input interface or parse mechanism that extracts and configures operational parameters dynamically when network exceptions occur.

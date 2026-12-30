@@ -1,6 +1,29 @@
+-- The tables as the Worker makes them. It creates and updates them by itself on the first request (ensureSchema in worker.ts),
+-- so you never have to run this file. It only adds what's missing: no table is ever dropped or emptied.
 
-DROP TABLE IF EXISTS recipes;
-CREATE TABLE recipes (
+CREATE TABLE IF NOT EXISTS app_meta (
+  key TEXT PRIMARY KEY,
+  value TEXT
+);
+
+CREATE TABLE IF NOT EXISTS families (
+  id TEXT PRIMARY KEY,
+  name TEXT UNIQUE,
+  password_hash TEXT,
+  admin_password_hash TEXT,
+  salt TEXT,
+  created_at INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS device_tokens (
+  token TEXT PRIMARY KEY,
+  family_id TEXT,
+  created_at INTEGER,
+  last_used_at INTEGER,
+  is_admin INTEGER DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS recipes (
   id TEXT PRIMARY KEY,
   family_id TEXT,
   name TEXT,
@@ -14,10 +37,7 @@ CREATE TABLE recipes (
   created_at INTEGER
 );
 
--- Shopping List Table Removed --
-
-DROP TABLE IF EXISTS meal_plans;
-CREATE TABLE meal_plans (
+CREATE TABLE IF NOT EXISTS meal_plans (
   id TEXT PRIMARY KEY,
   family_id TEXT,
   date TEXT,
@@ -27,16 +47,7 @@ CREATE TABLE meal_plans (
   updated_at INTEGER
 );
 
-DROP TABLE IF EXISTS settings;
-CREATE TABLE settings (
-  key TEXT PRIMARY KEY,
-  value TEXT
-);
-
--- RESTAURANT MODULE TABLES --
-
-DROP TABLE IF EXISTS restaurants;
-CREATE TABLE restaurants (
+CREATE TABLE IF NOT EXISTS restaurants (
   id TEXT PRIMARY KEY,
   family_id TEXT,
   name TEXT,
@@ -51,18 +62,17 @@ CREATE TABLE restaurants (
   created_at INTEGER
 );
 
-DROP TABLE IF EXISTS vote_sessions;
-CREATE TABLE vote_sessions (
+CREATE TABLE IF NOT EXISTS vote_sessions (
   id TEXT PRIMARY KEY,
   access_code TEXT,
   data TEXT,
   created_at INTEGER,
   ended_at INTEGER,
-  active INTEGER DEFAULT 1
+  active INTEGER DEFAULT 1,
+  host_key TEXT
 );
 
-DROP TABLE IF EXISTS votes;
-CREATE TABLE votes (
+CREATE TABLE IF NOT EXISTS votes (
   id TEXT PRIMARY KEY,
   session_id TEXT,
   restaurant_id TEXT,
@@ -71,22 +81,44 @@ CREATE TABLE votes (
   created_at INTEGER
 );
 
--- AUTH TABLES --
+CREATE TABLE IF NOT EXISTS recipe_share_links (
+  token TEXT PRIMARY KEY,
+  family_id TEXT,
+  recipe_id TEXT,
+  created_at INTEGER,
+  revoked_at INTEGER
+);
 
-DROP TABLE IF EXISTS families;
-CREATE TABLE families (
-  id TEXT PRIMARY KEY,
-  name TEXT UNIQUE,
-  password_hash TEXT,
-  admin_password_hash TEXT,
-  salt TEXT,
+CREATE TABLE IF NOT EXISTS family_links (
+  token TEXT PRIMARY KEY,
+  family_id TEXT,
+  type TEXT,
+  created_at INTEGER,
+  expires_at INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS images (
+  key TEXT PRIMARY KEY,
+  content_type TEXT,
+  data BLOB,
+  size INTEGER,
   created_at INTEGER
 );
 
-DROP TABLE IF EXISTS device_tokens;
-CREATE TABLE device_tokens (
-  token TEXT PRIMARY KEY,
+CREATE TABLE IF NOT EXISTS shared_recipes (
+  id TEXT,
   family_id TEXT,
+  data TEXT,
   created_at INTEGER,
-  last_used_at INTEGER
+  updated_at INTEGER,
+  PRIMARY KEY (id, family_id)
+);
+
+CREATE TABLE IF NOT EXISTS image_owners (
+  key TEXT,
+  family_id TEXT,
+  scope TEXT,
+  size INTEGER,
+  created_at INTEGER,
+  PRIMARY KEY (key, family_id)
 );

@@ -6,11 +6,6 @@ import { config } from '../config';
 import { v4 as uuidv4 } from 'uuid';
 import { Capacitor } from '@capacitor/core';
 
-const TEST_FAMILY_NAME = 'test';
-const TEST_PASSWORD = 'test';
-const TEST_ADMIN_PASSWORD = 'testadmin';
-const TEST_FAMILY_ID = 'test-family-id';
-const TEST_TOKEN = 'mock-test-token-isolated';
 
 // Detect Capacitor environments / localhost non-web hosts
 export const isCapacitorActive = (): boolean => {
@@ -324,15 +319,6 @@ export const setAuthCallback = (cb: () => void) => {
 export const apiCall = async (endpoint: string, method: string = 'GET', body?: any, options?: { skipAuthRedirect?: boolean, customToken?: string }) => {
     const token = options?.customToken || safeGetItem(STORAGE_KEY_TOKEN);
 
-    // Isolated test family bypass
-    if (token === TEST_TOKEN) {
-        if (method === 'GET') {
-            if (endpoint.startsWith('/recipes')) return [];
-            if (endpoint.startsWith('/restaurants')) return [];
-        }
-        return { success: true };
-    }
-
     const headers: HeadersInit = {
         'Content-Type': 'application/json'
     };
@@ -409,11 +395,31 @@ const markSessionExpired = (token: string) => {
 
 export const getExpiredSessions = (): SavedSession[] => getSavedSessions().filter(s => s.expired);
 
+// Older versions had a built-in test family that never reached the server. What someone saved in it becomes private.
+const leaveBuiltInTestFamily = async () => {
+    const testId = 'test-family-id';
+    if (!getSavedSessions().some(s => s.id === testId)) return;
+    for (const recipe of await idb.getAll<Recipe>(STORE_RECIPES)) {
+        const families = recipe.tenantIds?.length ? recipe.tenantIds : [recipe.familyId];
+        if (!families.includes(testId)) continue;
+        const others = families.filter((id): id is string => !!id && id !== testId);
+        await idb.put(STORE_RECIPES, others.length > 0
+            ? { ...recipe, familyId: recipe.familyId === testId ? others[0] : recipe.familyId, tenantIds: others }
+            : { ...recipe, shareToFamily: false, familyId: undefined, tenantId: undefined, tenantIds: [] });
+    }
+    for (const place of await idb.getAll<Restaurant>(STORE_RESTAURANTS)) {
+        if (place.familyId === testId) await idb.put(STORE_RESTAURANTS, { ...place, familyId: 'private' });
+    }
+    await logout(testId);
+    window.dispatchEvent(new Event('recipes-updated'));
+};
+
 // Older versions kept the family password on the device. It's used one last time if the saved
 // sign-in stopped working, then deleted. If the server can't be reached it's kept for the next start.
 export const upgradeSavedSessions = async (): Promise<void> => {
+    await leaveBuiltInTestFamily();
     for (const { id, name, token, password } of getSavedSessions()) {
-        if (!password || token === TEST_TOKEN) continue;
+        if (!password) continue;
         try {
             let newToken: string | undefined;
             const check = await fetch(`${getApiBase()}/auth/session`, { headers: { 'Authorization': `Bearer ${token}` } });
@@ -514,10 +520,6 @@ export const syncDown = async () => {
         
         // Fetch from all sessions in parallel
         await Promise.all(sessions.map(async (session) => {
-            if (session.token === TEST_TOKEN) {
-                successfulSessionIds.add(session.id);
-                return;
-            }
             try {
                 const headers: Record<string, string> = { 
                     'Content-Type': 'application/json', 
@@ -1023,8 +1025,8 @@ export const getImageKeysOnDevice = async (): Promise<Set<string>> => {
 // Uploads a photo. Pass the family whose recipe or place it's for, or 'private' for one that stays on this device.
 export const uploadImage = async (blob: Blob, forFamilyId: string = 'private'): Promise<string> => {
     const token = getFamilyToken(forFamilyId) || safeGetItem(STORAGE_KEY_TOKEN);
-    // Isolated test family or offline unauthenticated user: fallback to base64 data URL
-    if (!token || token === TEST_TOKEN) {
+    // Signed out: the photo stays on this device, inside the recipe
+    if (!token) {
         return new Promise((resolve) => {
             const reader = new FileReader();
             reader.onloadend = () => resolve(reader.result as string);
@@ -1066,16 +1068,6 @@ export const uploadImage = async (blob: Blob, forFamilyId: string = 'private'): 
 // --- Auth ---
 
 export const authenticate = async (familyName: string, password: string): Promise<{ success: boolean, error?: string }> => {
-    // --- Isolated Test Family Logic ---
-    if (familyName.toLowerCase() === TEST_FAMILY_NAME) {
-        if (password === TEST_PASSWORD || password === TEST_ADMIN_PASSWORD) {
-            const isAdmin = password === TEST_ADMIN_PASSWORD;
-            handleLoginSuccess(TEST_TOKEN, TEST_FAMILY_ID, "Test Family", isAdmin);
-            return { success: true };
-        }
-        return { success: false, error: 'Incorrect password' };
-    }
-
     try {
         const res = await apiCall('/auth/login', 'POST', { familyName, password });
         if (res.token) {
@@ -1224,15 +1216,6 @@ export const logout = async (familyId?: string) => {
 
 // Generic admin action handler
 export const adminAction = async (action: 'update_passwords' | 'delete_family' | 'rename_family' | 'verify' | 'image_stats' | 'cleanup_images' | string, data: any, customToken?: string) => {
-    // Isolated test family bypass
-    const token = customToken || safeGetItem(STORAGE_KEY_TOKEN);
-    if (token === TEST_TOKEN) {
-        if (action === 'delete_family') {
-            logout(TEST_FAMILY_ID);
-        }
-        return { success: true };
-    }
-
     try {
         const res = await apiCall('/admin', 'POST', { action, ...data }, { customToken });
         return { success: true, ...res };

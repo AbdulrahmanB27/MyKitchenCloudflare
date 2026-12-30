@@ -735,7 +735,7 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
         // Upload staged or base64 images when saving
         if (pendingMainImageBlobRef.current && (targetFamilyId !== 'private' || db.hasAuthToken())) {
             try {
-                const uploadedUrl = await db.uploadImage(pendingMainImageBlobRef.current);
+                const uploadedUrl = await db.uploadImage(pendingMainImageBlobRef.current, targetFamilyId);
                 recipe.image = uploadedUrl;
                 pendingMainImageBlobRef.current = null;
             } catch (e: any) {
@@ -744,7 +744,7 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
         } else if (recipe.image && recipe.image.startsWith('data:') && (targetFamilyId !== 'private' || db.hasAuthToken())) {
             try {
                 const blob = await (await fetch(recipe.image)).blob();
-                recipe.image = await db.uploadImage(blob);
+                recipe.image = await db.uploadImage(blob, targetFamilyId);
             } catch (e) {
                 console.warn("Failed to upload base64 main image:", e);
             }
@@ -756,7 +756,7 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
                     const blob = pendingStepImageBlobsRef.current.get(step.id);
                     if (blob) {
                         try {
-                            step.image = await db.uploadImage(blob);
+                            step.image = await db.uploadImage(blob, targetFamilyId);
                             pendingStepImageBlobsRef.current.delete(step.id);
                         } catch (e) {
                             console.warn("Failed to upload pending step image:", e);
@@ -765,7 +765,7 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
                 } else if (step.image && step.image.startsWith('data:') && (targetFamilyId !== 'private' || db.hasAuthToken())) {
                     try {
                         const blob = await (await fetch(step.image)).blob();
-                        step.image = await db.uploadImage(blob);
+                        step.image = await db.uploadImage(blob, targetFamilyId);
                     } catch (e) {
                         console.warn("Failed to upload base64 step image:", e);
                     }

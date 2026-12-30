@@ -32,7 +32,8 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
     const [isAdminActionOpen, setIsAdminActionOpen] = useState(false);
     const adminActionDropdownRef = React.useRef<HTMLDivElement>(null);
     const submitTypeRef = React.useRef<'backup'|'restore'|'scan_images'|'clean_images'|null>(null);
-    const [imageStats, setImageStats] = useState<{ total: number; orphaned: number; totalSizeBytes: number } | null>(null);
+    const [imageStats, setImageStats] = useState<{ total: number; totalSizeBytes: number; unused: { key: string; size: number }[] } | null>(null);
+    const [imagesToKeep, setImagesToKeep] = useState<Set<string>>(new Set());
     const [imageCleanupResult, setImageCleanupResult] = useState<string | null>(null);
 
     const [newFamilyPassword, setNewFamilyPassword] = useState('');
@@ -315,6 +316,10 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
         }
     };
 
+    const imagesToDelete = (imageStats?.unused || []).filter(image => !imagesToKeep.has(image.key));
+    const formatPhotoCount = (count: number) => `${count} ${count === 1 ? 'photo' : 'photos'}`;
+    const formatSize = (bytes: number) => bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.round(bytes / 1024)} KB`;
+
     async function handleAdminSubmit(e: React.FormEvent) {
         e.preventDefault();
         
@@ -340,6 +345,7 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
             actionType = 'verify';
         } else if (adminAction === 'images') {
             actionType = submitTypeRef.current === 'clean_images' ? 'cleanup_images' : 'image_stats';
+            if (actionType === 'cleanup_images') payload.keys = imagesToDelete.map(image => image.key);
         }
 
         const res = await db.adminAction(actionType, payload, targetSession.token);
@@ -348,11 +354,14 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
         if (res.success) {
             if (adminAction === 'images') {
                 if (actionType === 'cleanup_images') {
-                    setImageCleanupResult(`Cleaned ${res.deletedCount || 0} orphaned images, freed ${((res.freedBytes || 0) / 1024).toFixed(1)} KB.`);
-                    setImageStats({ total: res.remainingTotal || 0, orphaned: 0, totalSizeBytes: 0 });
-                    if (showToast) showToast(`Purged ${res.deletedCount || 0} orphaned images.`);
+                    const deleted = new Set(payload.keys);
+                    setImageCleanupResult(`Deleted ${formatPhotoCount(res.deletedCount || 0)} and freed ${formatSize(res.freedBytes || 0)}.`);
+                    setImageStats(stats => stats && { total: stats.total - (res.deletedCount || 0), totalSizeBytes: stats.totalSizeBytes - (res.freedBytes || 0), unused: stats.unused.filter(image => !deleted.has(image.key)) });
                 } else {
-                    setImageStats({ total: res.totalImages || 0, orphaned: res.orphanedImages || 0, totalSizeBytes: res.totalSizeBytes || 0 });
+                    // The server can't see recipes that are only on this device, so photos used here come off the list
+                    const usedHere = await db.getImageKeysOnDevice();
+                    setImageStats({ total: res.totalImages || 0, totalSizeBytes: res.totalSizeBytes || 0, unused: (res.unusedImages || []).filter((image: { key: string }) => !usedHere.has(image.key)) });
+                    setImagesToKeep(new Set());
                     setImageCleanupResult(null);
                 }
             } else if (adminAction === 'backup') {
@@ -640,21 +649,29 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
                                                 {adminAction === 'images' && (
                                                     <div className="space-y-3">
                                                         <div className="p-3 bg-bg-subtle dark:bg-card-dark text-text-secondary text-xs rounded-lg border border-border-thin dark:border-border-dark">
-                                                            Check database images and purge orphaned files that are no longer referenced in any recipe or step.
+                                                            Find photos your family added that no recipe, step or place uses any more. You see them before anything is deleted. Photos from the last 30 days, and older ones with no record of who added them, are always kept.
                                                         </div>
 
                                                         {imageStats && (
-                                                            <div className="grid grid-cols-2 gap-2 text-xs">
-                                                                <div className="p-2.5 rounded-lg border border-border-thin dark:border-border-dark bg-white dark:bg-card-dark text-center">
-                                                                    <div className="text-[10px] text-text-secondary uppercase font-bold">Total Stored</div>
-                                                                    <div className="text-base font-bold text-text-main dark:text-white">{imageStats.total}</div>
-                                                                </div>
-                                                                <div className="p-2.5 rounded-lg border border-border-thin dark:border-border-dark bg-white dark:bg-card-dark text-center">
-                                                                    <div className="text-[10px] text-text-secondary uppercase font-bold">Orphaned Files</div>
-                                                                    <div className={`text-base font-bold ${imageStats.orphaned > 0 ? 'text-amber-500' : 'text-emerald-500'}`}>
-                                                                        {imageStats.orphaned}
-                                                                    </div>
-                                                                </div>
+                                                            <p className="text-xs text-text-main dark:text-white">
+                                                                {formatPhotoCount(imageStats.total)} on record, {formatSize(imageStats.totalSizeBytes)}. {imageStats.unused.length === 0 ? 'None are unused.' : `${imageStats.unused.length} not used any more. Tap one to keep it.`}
+                                                            </p>
+                                                        )}
+                                                        {imageStats && imageStats.unused.length > 0 && (
+                                                            <div className="grid grid-cols-4 gap-2 max-h-64 overflow-y-auto">
+                                                                {imageStats.unused.map((image, idx) => {
+                                                                    const isKept = imagesToKeep.has(image.key);
+                                                                    return (
+                                                                        <button
+                                                                            key={image.key} type="button" aria-pressed={!isKept} aria-label={`Photo ${idx + 1}: ${isKept ? 'keep' : 'delete'}`}
+                                                                            onClick={() => setImagesToKeep(prev => { const next = new Set(prev); if (!next.delete(image.key)) next.add(image.key); return next; })}
+                                                                            className={`relative aspect-square rounded-lg overflow-hidden border-2 ${isKept ? 'border-border-thin dark:border-border-dark' : 'border-red-500'}`}
+                                                                        >
+                                                                            <img src={db.resolveImageUrl(image.key)} alt="" loading="lazy" className={`w-full h-full object-cover ${isKept ? '' : 'opacity-60'}`} />
+                                                                            <span className={`absolute inset-x-0 bottom-0 py-0.5 text-[10px] font-bold text-white ${isKept ? 'bg-black/60' : 'bg-red-600'}`}>{isKept ? 'Keep' : 'Delete'}</span>
+                                                                        </button>
+                                                                    );
+                                                                })}
                                                             </div>
                                                         )}
 
@@ -691,12 +708,14 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
                                                         <div className="grid grid-cols-2 gap-2">
                                                             <button type="submit" disabled={loading} onClick={() => submitTypeRef.current = 'scan_images'} className="w-full py-2 bg-text-main text-white dark:bg-white dark:text-black font-bold rounded-lg text-xs flex items-center justify-center gap-1.5 hover:bg-black dark:hover:bg-gray-200">
                                                                 {loading && submitTypeRef.current === 'scan_images' && <Loader size={14} className="animate-spin" />}
-                                                                Scan Images
+                                                                Find unused photos
                                                             </button>
-                                                            <button type="submit" disabled={loading} onClick={() => submitTypeRef.current = 'clean_images'} className="w-full py-2 bg-amber-600 hover:bg-amber-700 text-white font-bold rounded-lg text-xs flex items-center justify-center gap-1.5">
-                                                                {loading && submitTypeRef.current === 'clean_images' && <Loader size={14} className="animate-spin" />}
-                                                                Clean Orphaned
-                                                            </button>
+                                                            {imagesToDelete.length > 0 && (
+                                                                <button type="submit" disabled={loading} onClick={() => submitTypeRef.current = 'clean_images'} className="w-full py-2 bg-red-600 hover:bg-red-700 text-white font-bold rounded-lg text-xs flex items-center justify-center gap-1.5">
+                                                                    {loading && submitTypeRef.current === 'clean_images' && <Loader size={14} className="animate-spin" />}
+                                                                    Delete {formatPhotoCount(imagesToDelete.length)}
+                                                                </button>
+                                                            )}
                                                         </div>
                                                     ) : (
                                                         <button type="submit" disabled={loading} className={`w-full py-2 text-white font-bold rounded-lg text-sm flex items-center justify-center gap-2 ${adminAction === 'delete' ? 'bg-red-500 hover:bg-red-600' : 'bg-forest-green dark:bg-accent-herb hover:bg-gray-800 dark:hover:bg-herb-hover dark:text-black'}`}>

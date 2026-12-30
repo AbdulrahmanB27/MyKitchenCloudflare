@@ -171,7 +171,7 @@ async function issueDeviceToken(env: Env, familyId: string, isAdmin: boolean): P
 
 // --- Schema Initialization & Migration ---
 // Raise this number when a table or column is added below
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 let schemaInitialized = false;
 async function ensureSchema(env: Env) {
     if (schemaInitialized) return;
@@ -206,7 +206,9 @@ async function ensureSchema(env: Env) {
             env.DB.prepare(`CREATE TABLE IF NOT EXISTS family_links (token TEXT PRIMARY KEY, family_id TEXT, type TEXT, created_at INTEGER, expires_at INTEGER)`),
             env.DB.prepare(`CREATE TABLE IF NOT EXISTS images (key TEXT PRIMARY KEY, content_type TEXT, data BLOB, size INTEGER, created_at INTEGER)`),
             // Copies of device-only recipes that someone shared by link. Kept apart from the families' own recipes.
-            env.DB.prepare(`CREATE TABLE IF NOT EXISTS shared_recipes (id TEXT, family_id TEXT, data TEXT, created_at INTEGER, updated_at INTEGER, PRIMARY KEY (id, family_id))`)
+            env.DB.prepare(`CREATE TABLE IF NOT EXISTS shared_recipes (id TEXT, family_id TEXT, data TEXT, created_at INTEGER, updated_at INTEGER, PRIMARY KEY (id, family_id))`),
+            // Which family added a photo. scope is 'device' when a recipe that's only on someone's device may use it.
+            env.DB.prepare(`CREATE TABLE IF NOT EXISTS image_owners (key TEXT, family_id TEXT, scope TEXT, size INTEGER, created_at INTEGER, PRIMARY KEY (key, family_id))`)
         ]);
 
         const migrations = [
@@ -320,6 +322,22 @@ async function handleAuth(request: Request, env: Env, ctx: ExecutionContext) {
     return errorResponse("Not Found", 404);
 }
 
+// Photos this family added over 30 days ago that nothing uses any more. A photo is left alone when any family's
+// recipe, step, place or shared copy mentions it, when another family added the same photo, or when a recipe
+// that's only on someone's device may use it. Photos from before owners were recorded are never listed.
+async function findUnusedImages(env: Env, familyId: string): Promise<{ key: string, size: number, createdAt: number }[]> {
+    const { results } = await env.DB.prepare(
+        `SELECT o.key, o.size, o.created_at FROM image_owners o
+         WHERE o.family_id = ? AND o.scope = 'family' AND o.created_at < ?
+         AND NOT EXISTS (SELECT 1 FROM image_owners other WHERE other.key = o.key AND other.family_id != o.family_id)
+         AND NOT EXISTS (SELECT 1 FROM recipes WHERE recipes.name != 'Deleted' AND instr(recipes.data, o.key) > 0)
+         AND NOT EXISTS (SELECT 1 FROM shared_recipes WHERE instr(shared_recipes.data, o.key) > 0)
+         AND NOT EXISTS (SELECT 1 FROM restaurants WHERE instr(restaurants.data, o.key) > 0)
+         ORDER BY o.created_at LIMIT 100`
+    ).bind(familyId, Date.now() - 30 * 24 * 60 * 60 * 1000).all();
+    return results.map((r: any) => ({ key: r.key, size: r.size || 0, createdAt: r.created_at }));
+}
+
 // Admin Actions
 async function handleAdmin(request: Request, env: Env, ctx: ExecutionContext) {
     await ensureSchema(env);
@@ -353,6 +371,7 @@ async function handleAdmin(request: Request, env: Env, ctx: ExecutionContext) {
                 env.DB.prepare("DELETE FROM family_links WHERE family_id = ?").bind(session.familyId),
                 env.DB.prepare("DELETE FROM recipe_share_links WHERE family_id = ?").bind(session.familyId),
                 env.DB.prepare("DELETE FROM shared_recipes WHERE family_id = ?").bind(session.familyId),
+                env.DB.prepare("DELETE FROM image_owners WHERE family_id = ?").bind(session.familyId),
                 env.DB.prepare("DELETE FROM recipes WHERE family_id = ?").bind(session.familyId),
                 // No shopping list table to delete from
                 env.DB.prepare("DELETE FROM meal_plans WHERE family_id = ?").bind(session.familyId),
@@ -405,113 +424,29 @@ async function handleAdmin(request: Request, env: Env, ctx: ExecutionContext) {
         }
 
         if (action === 'image_stats') {
-            // Find all active recipes
-            const { results: recipeRows } = await env.DB.prepare(
-                "SELECT data FROM recipes WHERE name != 'Deleted'"
-            ).all();
-
-            const activeKeys = new Set<string>();
-            for (const row of recipeRows) {
-                try {
-                    const data = typeof (row as any).data === 'string' ? JSON.parse((row as any).data) : (row as any).data;
-                    if (data?.image) {
-                        const m = data.image.match(/key=([a-zA-Z0-9._-]+)/);
-                        if (m) activeKeys.add(m[1]);
-                        else if (/^[a-f0-9]{32,64}\.[a-z0-9]+$/i.test(data.image)) activeKeys.add(data.image);
-                    }
-                    if (Array.isArray(data?.instructions)) {
-                        for (const step of data.instructions) {
-                            if (step?.image) {
-                                const m = step.image.match(/key=([a-zA-Z0-9._-]+)/);
-                                if (m) activeKeys.add(m[1]);
-                                else if (/^[a-f0-9]{32,64}\.[a-z0-9]+$/i.test(step.image)) activeKeys.add(step.image);
-                            }
-                        }
-                    }
-                } catch (e) {}
-            }
-
-            const { results: d1Images } = await env.DB.prepare("SELECT key, size, created_at FROM images").all();
-            const storedD1Keys = new Set<string>((d1Images || []).map((r: any) => String(r.key)));
-
-            const orphanedKeys: string[] = [];
-            for (const key of storedD1Keys) {
-                if (!activeKeys.has(key)) {
-                    orphanedKeys.push(key);
-                }
-            }
-
+            const totals = await env.DB.prepare("SELECT COUNT(*) AS count, SUM(size) AS bytes FROM image_owners WHERE family_id = ?").bind(session.familyId).first();
             return jsonResponse({
                 success: true,
-                totalImages: storedD1Keys.size,
-                activeRecipesWithImages: activeKeys.size,
-                orphanedCount: orphanedKeys.length,
-                orphanedKeys: orphanedKeys.slice(0, 100)
+                totalImages: totals?.count || 0,
+                totalSizeBytes: totals?.bytes || 0,
+                unusedImages: await findUnusedImages(env, session.familyId)
             });
         }
 
+        // Deletes only photos from the list the person was shown, and only if they're still unused
         if (action === 'cleanup_images') {
-            // Find all active recipes
-            const { results: recipeRows } = await env.DB.prepare(
-                "SELECT data FROM recipes WHERE name != 'Deleted'"
-            ).all();
+            if (!Array.isArray(body.keys)) return errorResponse("Scan for unused photos first. If you don't see a list, reload the app.", 400);
+            const chosen = new Set(body.keys);
+            const unused = (await findUnusedImages(env, session.familyId)).filter(image => chosen.has(image.key));
 
-            const activeKeys = new Set<string>();
-            for (const row of recipeRows) {
-                try {
-                    const data = typeof (row as any).data === 'string' ? JSON.parse((row as any).data) : (row as any).data;
-                    if (data?.image) {
-                        const m = data.image.match(/key=([a-zA-Z0-9._-]+)/);
-                        if (m) activeKeys.add(m[1]);
-                        else if (/^[a-f0-9]{32,64}\.[a-z0-9]+$/i.test(data.image)) activeKeys.add(data.image);
-                    }
-                    if (Array.isArray(data?.instructions)) {
-                        for (const step of data.instructions) {
-                            if (step?.image) {
-                                const m = step.image.match(/key=([a-zA-Z0-9._-]+)/);
-                                if (m) activeKeys.add(m[1]);
-                                else if (/^[a-f0-9]{32,64}\.[a-z0-9]+$/i.test(step.image)) activeKeys.add(step.image);
-                            }
-                        }
-                    }
-                } catch (e) {}
+            for (const { key } of unused) {
+                if (env.IMAGES) await env.IMAGES.delete(key);
+                await env.DB.batch([
+                    env.DB.prepare("DELETE FROM images WHERE key = ?").bind(key),
+                    env.DB.prepare("DELETE FROM image_owners WHERE key = ?").bind(key)
+                ]);
             }
-
-            const { results: d1Images } = await env.DB.prepare("SELECT key FROM images").all();
-            let deletedCount = 0;
-
-            for (const img of (d1Images || [])) {
-                const key = (img as any).key;
-                if (!activeKeys.has(key)) {
-                    await env.DB.prepare("DELETE FROM images WHERE key = ?").bind(key).run();
-                    if (env.IMAGES) {
-                        try { await env.IMAGES.delete(key); } catch (e) {}
-                    }
-                    deletedCount++;
-                }
-            }
-
-            // Also check R2 if available and listable
-            if (env.IMAGES && typeof (env.IMAGES as any).list === 'function') {
-                try {
-                    const listed = await (env.IMAGES as any).list({ limit: 500 });
-                    if (listed && Array.isArray(listed.objects)) {
-                        for (const obj of listed.objects) {
-                            if (!activeKeys.has(obj.key)) {
-                                await env.IMAGES.delete(obj.key);
-                                deletedCount++;
-                            }
-                        }
-                    }
-                } catch (e) {}
-            }
-
-            // Also clean up old tombstones
-            try {
-                await env.DB.prepare("DELETE FROM recipes WHERE name = 'Deleted'").run();
-            } catch (e) {}
-
-            return jsonResponse({ success: true, deletedCount });
+            return jsonResponse({ success: true, deletedCount: unused.length, freedBytes: unused.reduce((sum, image) => sum + image.size, 0) });
         }
 
     } catch (e: any) {
@@ -907,6 +842,18 @@ async function handleImages(request: Request, env: Env) {
         return new Response(body, { headers });
     }
 
+    // POST /api/images/keep: a recipe with these photos now only lives on a device, so clean-up has to leave them
+    if (request.method === 'POST' && url.pathname === '/api/images/keep') {
+        const session = await getSession(request, env);
+        if (!session) return errorResponse("Unauthorized", 401);
+        const { keys } = await readJson(request);
+        const list = Array.isArray(keys) ? keys.filter(key => isText(key)).slice(0, 50) : [];
+        if (list.length > 0) {
+            await env.DB.batch(list.map((key: string) => env.DB.prepare("UPDATE image_owners SET scope = 'device' WHERE key = ? AND family_id = ?").bind(key, session.familyId)));
+        }
+        return jsonResponse({ success: true });
+    }
+
     if (request.method === 'POST') {
         const session = await getSession(request, env);
         if (!session) return errorResponse("Unauthorized", 401);
@@ -950,6 +897,13 @@ async function handleImages(request: Request, env: Env) {
                     console.warn("D1 image store warning:", d1Err);
                 }
             }
+
+            // Without a clear word that it's for a family recipe, it counts as one a device may still use
+            const scope = formData.get('scope') === 'family' ? 'family' : 'device';
+            await env.DB.prepare(
+                `INSERT INTO image_owners (key, family_id, scope, size, created_at) VALUES (?, ?, ?, ?, ?)
+                 ON CONFLICT(key, family_id) DO UPDATE SET scope = CASE WHEN excluded.scope = 'device' THEN 'device' ELSE image_owners.scope END, created_at = excluded.created_at`
+            ).bind(uniqueKey, session.familyId, scope, arrayBuffer.byteLength, Date.now()).run();
 
             return jsonResponse({
                 success: true,

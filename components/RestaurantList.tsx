@@ -625,7 +625,7 @@ const RestaurantList: React.FC<RestaurantListProps> = ({ onOpenMenu, showToast, 
         setIsUploading(true);
         try {
             const { blob } = await prepareImage(file);
-            const url = await db.uploadImage(blob);
+            const url = await db.uploadImage(blob, targetFamilyId);
             setFormData(prev => ({ ...prev, image: url }));
         } catch (error: any) {
             if (showToast) showToast(error.message || "Failed to upload image.", 'error');

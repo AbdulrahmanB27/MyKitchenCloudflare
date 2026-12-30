@@ -871,6 +871,14 @@ export const upsertRecipe = async (recipe: Recipe, options?: { localOnly?: boole
     
     if (options?.localOnly) return recipe;
 
+    // A family recipe that becomes private keeps its photos: tell the server they're still in use
+    if (!recipe.shareToFamily) {
+        const keys = findImageKeys(recipe);
+        for (const session of keys.length > 0 ? getSavedSessions().filter(s => !s.expired) : []) {
+            apiCall('/images/keep', 'POST', { keys }, { customToken: session.token }).catch(() => {});
+        }
+    }
+
     if (hasAuthToken() && recipe.shareToFamily) {
         const targetFamilyId = recipe.familyId || currentFamilyId || undefined;
         try {
@@ -979,8 +987,20 @@ export const removeFromSyncQueue = async (id: string) => {
 
 // --- Images ---
 
-export const uploadImage = async (blob: Blob): Promise<string> => {
-    const token = safeGetItem(STORAGE_KEY_TOKEN);
+// The photos on our own server that something mentions
+export const findImageKeys = (value: unknown): string[] =>
+    Array.from(new Set((JSON.stringify(value) || '').match(/[a-f0-9]{64}\.[a-z0-9]+/gi) || []));
+
+// Everything on this device that shows a photo, including recipes the server doesn't know about and unsaved drafts
+export const getImageKeysOnDevice = async (): Promise<Set<string>> => {
+    const stored = await Promise.all([idb.getAll(STORE_RECIPES), idb.getAll(STORE_RESTAURANTS), idb.getSyncQueue()]);
+    const drafts = isLocalStorageAvailable ? Object.keys(window.localStorage).filter(k => k.includes('_draft_')).map(safeGetItem) : [];
+    return new Set(findImageKeys([stored, drafts]));
+};
+
+// Uploads a photo. Pass the family whose recipe or place it's for, or 'private' for one that stays on this device.
+export const uploadImage = async (blob: Blob, forFamilyId: string = 'private'): Promise<string> => {
+    const token = getFamilyToken(forFamilyId) || safeGetItem(STORAGE_KEY_TOKEN);
     // Isolated test family or offline unauthenticated user: fallback to base64 data URL
     if (!token || token === TEST_TOKEN) {
         return new Promise((resolve) => {
@@ -992,6 +1012,7 @@ export const uploadImage = async (blob: Blob): Promise<string> => {
 
     const formData = new FormData();
     formData.append('file', blob);
+    formData.append('scope', forFamilyId === 'private' ? 'device' : 'family');
 
     const headers: any = {};
     if (token) headers['Authorization'] = `Bearer ${token}`;

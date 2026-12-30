@@ -1217,6 +1217,7 @@ export const logout = async (familyId?: string) => {
         safeClear(); 
         saveSessions([]);
         await idb.clearAllStores();
+        if (typeof caches !== 'undefined') await caches.delete('mykitchen-media').catch(() => {}); // Photos saved for offline use, see pwa/sw.js
         window.location.reload();
     }
 };

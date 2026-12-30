@@ -369,10 +369,10 @@ const CookMode: React.FC<CookModeProps> = ({ recipe, onClose, scalingFactor = 1,
       
       {/* Header */}
       <header className="flex-none flex items-center justify-between border-b border-border-thin dark:border-border-dark px-4 py-3 bg-white dark:bg-card-dark z-10">
-        <div className="flex items-center gap-3 overflow-hidden">
+        <div className="flex items-center gap-3 min-w-0">
             <button onClick={onClose} className="p-2 rounded-full hover:bg-gray-100 dark:hover:bg-white/10"><span className="material-symbols-outlined">close</span></button>
-            <div>
-                <h2 className="text-sm font-bold opacity-60 uppercase tracking-wider">{recipe.name}</h2>
+            <div className="min-w-0">
+                <h2 className="text-sm font-bold opacity-70 uppercase tracking-wider truncate">{recipe.name}</h2>
                 <div className="flex items-center gap-2 text-xs">
                     {isFinished ? (
                          <span className="font-bold text-forest-green dark:text-accent-herb">Complete</span>
@@ -386,7 +386,7 @@ const CookMode: React.FC<CookModeProps> = ({ recipe, onClose, scalingFactor = 1,
                 </div>
             </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
             {enableExperimentalVoice && (
                 <>
                     {isSpeechSupported ? (
@@ -432,17 +432,20 @@ const CookMode: React.FC<CookModeProps> = ({ recipe, onClose, scalingFactor = 1,
       </header>
 
       {/* Main Container - Flex Row to Allow Sidebar Push */}
-      <div className="flex-1 flex overflow-hidden">
+      <div className="flex-1 flex overflow-hidden relative">
         
-        {/* Sidebar (Pushes content) */}
+        {/* On a phone the sidebar lies over the step, from tablets up it pushes the content */}
+        {isSidebarOpen && <div className="md:hidden absolute inset-0 z-30 bg-black/50" onClick={() => setIsSidebarOpen(false)}></div>}
         <aside 
+            inert={!isSidebarOpen}
             className={`
                 bg-white dark:bg-card-dark border-r border-border-thin dark:border-border-dark flex flex-col 
                 transition-[width] duration-300 ease-in-out overflow-hidden
+                max-md:absolute max-md:inset-y-0 max-md:left-0 max-md:z-40 max-md:shadow-2xl max-w-[88vw]
                 ${isSidebarOpen ? 'w-80' : 'w-0 border-r-0'}
             `}
         >
-            <div className="w-80 h-full flex flex-col">
+            <div className="w-80 max-w-[88vw] h-full flex flex-col">
                 <div className="flex border-b border-border-thin dark:border-border-dark overflow-x-auto no-scrollbar flex-none">
                     <button onClick={() => setActiveTab('ingredients')} className={`flex-1 min-w-[80px] py-3 text-sm font-bold border-b-2 ${activeTab === 'ingredients' ? 'border-forest-green dark:border-accent-herb text-forest-green dark:text-accent-herb' : 'border-transparent text-text-secondary'}`}>Prep</button>
                     <button onClick={() => setActiveTab('steps')} className={`flex-1 min-w-[60px] py-3 text-sm font-bold border-b-2 ${activeTab === 'steps' ? 'border-forest-green dark:border-accent-herb text-forest-green dark:text-accent-herb' : 'border-transparent text-text-secondary'}`}>Steps</button>
@@ -457,7 +460,10 @@ const CookMode: React.FC<CookModeProps> = ({ recipe, onClose, scalingFactor = 1,
                             {allSteps.map((step, index) => (
                                 <button 
                                     key={index} 
-                                    onClick={() => { setCurrentStep(index); /* Optional: auto-close sidebar on step select? */ }}
+                                    onClick={() => {
+                                        setCurrentStep(index);
+                                        if (window.matchMedia('(max-width: 767px)').matches) setIsSidebarOpen(false); // It covers the step
+                                    }}
                                     className={`w-full text-left p-3 rounded-lg text-sm transition-colors flex gap-3 group ${index === currentStep && !isFinished ? 'bg-forest-green/5 dark:bg-accent-herb/10 text-forest-green dark:text-accent-herb border border-forest-green/10 dark:border-accent-herb/20' : 'hover:bg-gray-100 dark:hover:bg-white/5 border border-transparent'}`}
                                 >
                                     <span className={`flex-none size-6 rounded-full flex items-center justify-center text-xs font-bold transition-colors ${index === currentStep && !isFinished ? 'bg-forest-green dark:bg-accent-herb text-white dark:text-black' : 'bg-bg-subtle dark:bg-white/10 text-gray-500 group-hover:bg-gray-300 dark:group-hover:bg-gray-600'}`}>

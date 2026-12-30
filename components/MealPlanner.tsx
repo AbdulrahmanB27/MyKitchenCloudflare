@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Recipe, MealPlan, Ingredient } from '../types';
 import { sanitize } from '../utils/validation';
 import { addDays, getStartOfWeek, toLocalDateKey } from '../utils/dates';
@@ -35,6 +35,12 @@ const MealPlanner: React.FC<MealPlannerProps> = ({ onOpenMenu, allRecipes, showT
 
   const weekStart = toLocalDateKey(getStartOfWeek(currentDate));
   const weekDays = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(getStartOfWeek(currentDate), i)), [weekStart]);
+
+  // On a phone the days are stacked, so today can be far down
+  const todayRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (window.matchMedia('(max-width: 767px)').matches) todayRef.current?.scrollIntoView({ block: 'start' });
+  }, [weekStart]);
 
   // --- Handlers ---
   const changeWeek = (delta: number) => {
@@ -176,7 +182,7 @@ const MealPlanner: React.FC<MealPlannerProps> = ({ onOpenMenu, allRecipes, showT
                     const isToday = toLocalDateKey(new Date()) === dateStr;
                     
                     return (
-                        <div key={dateStr} className={`flex flex-col gap-3 min-w-[140px] md:min-w-0 ${isToday ? 'bg-forest-green/5 dark:bg-accent-herb/10 rounded-xl -m-2 p-2 ring-1 ring-forest-green/20 dark:ring-accent-herb/20' : ''}`}>
+                        <div key={dateStr} ref={isToday ? todayRef : undefined} className={`flex flex-col gap-3 min-w-[140px] md:min-w-0 scroll-mt-4 ${isToday ? 'bg-forest-green/5 dark:bg-accent-herb/10 rounded-xl -m-2 p-2 ring-1 ring-forest-green/20 dark:ring-accent-herb/20' : ''}`}>
                             {/* Day Header */}
                             <div className="text-center p-2 rounded-lg bg-white dark:bg-card-dark border border-border-thin dark:border-border-dark shadow-sm">
                                 <span className="block text-xs font-bold uppercase text-text-secondary">{day.toLocaleDateString(undefined, { weekday: 'short' })}</span>
@@ -193,10 +199,10 @@ const MealPlanner: React.FC<MealPlannerProps> = ({ onOpenMenu, allRecipes, showT
                                         <span className="text-[10px] font-bold uppercase text-text-secondary mb-1 ml-1">{slot}</span>
                                         {recipe ? (
                                             <div className="group relative p-3 rounded-lg bg-white dark:bg-card-dark border border-forest-green/30 dark:border-accent-herb/30 shadow-sm hover:shadow-md transition-all">
-                                                <button onClick={() => removePlan(plan!.id)} className="absolute top-1 right-1 p-1 text-red-400 opacity-0 group-hover:opacity-100 hover:bg-red-50 dark:hover:bg-red-900/20 rounded">
-                                                    <Trash2 size={12} />
+                                                <button onClick={() => removePlan(plan!.id)} aria-label={`Remove ${recipe.name}`} className="show-on-hover absolute top-0 right-0 p-2 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 rounded">
+                                                    <Trash2 size={16} />
                                                 </button>
-                                                <div className="text-sm font-bold text-text-main dark:text-white line-clamp-2 leading-tight mb-1">{recipe.name}</div>
+                                                <div className="text-sm font-bold text-text-main dark:text-white line-clamp-2 leading-tight mb-1 pr-6">{recipe.name}</div>
                                                 <div className="flex items-center gap-1 text-[10px] text-text-secondary">
                                                     <span className="material-symbols-outlined text-[10px]">timer</span>
                                                     {(recipe.prepTime || 0) + (recipe.cookTime || 0)}m

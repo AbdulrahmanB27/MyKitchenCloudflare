@@ -1200,7 +1200,7 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
                              className="w-full h-full max-h-[220px] object-cover"
                              referrerPolicy="no-referrer"
                          />
-                         <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">
+                         <div className="show-on-hover absolute inset-0 bg-black/40 flex items-center justify-center gap-2">
                              <label className="px-3 py-1.5 bg-white text-black text-xs font-semibold rounded-lg cursor-pointer hover:bg-gray-100 flex items-center gap-1.5 shadow">
                                  <Upload size={14} /> Change Photo
                                  <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" disabled={isUploading} />

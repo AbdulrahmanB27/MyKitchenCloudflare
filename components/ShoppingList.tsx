@@ -392,7 +392,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({ onOpenMenu, allTags, pinned
                              {recipeItems[0]?.recipeId && (
                                  <button 
                                     onClick={() => onOpenRecipe(recipeItems[0].recipeId!)}
-                                    className="opacity-0 group-hover:opacity-100 transition-opacity p-1 text-forest-green dark:text-accent-herb hover:bg-forest-green/10 dark:hover:bg-accent-herb/10 rounded"
+                                    className="show-on-hover p-1 text-forest-green dark:text-accent-herb hover:bg-forest-green/10 dark:hover:bg-accent-herb/10 rounded"
                                     title="Go to Recipe"
                                  >
                                     <span className="material-symbols-outlined text-lg">open_in_new</span>
@@ -417,7 +417,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({ onOpenMenu, allTags, pinned
                             </div>
                             <button 
                                 onClick={(e) => { e.stopPropagation(); deleteItem(item.id); }}
-                                className="opacity-0 group-hover:opacity-100 p-1 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded transition-all"
+                                className="show-on-hover p-2 -my-1 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 rounded"
                                 title="Remove Item"
                             >
                                 <span className="material-symbols-outlined text-lg">delete</span>
@@ -461,7 +461,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({ onOpenMenu, allTags, pinned
                                   });
                                 }
                             }}
-                            className="opacity-0 group-hover:opacity-100 p-2 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-all"
+                            className="show-on-hover p-2 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg"
                             title="Remove All"
                         >
                             <span className="material-symbols-outlined">delete</span>

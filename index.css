@@ -30,6 +30,20 @@
   @apply bg-text-secondary/20 dark:bg-text-secondary-dark/20;
 }
 
+/* Buttons that wait for the mouse. A touch screen has none, so there they always show. */
+@media (hover: hover) {
+  .show-on-hover {
+    opacity: 0;
+    transition: opacity 150ms;
+  }
+
+  .group:hover .show-on-hover,
+  .show-on-hover:focus-within,
+  .show-on-hover:focus-visible {
+    opacity: 1;
+  }
+}
+
 /* Hide spin buttons for number inputs */
 input[type=number]::-webkit-inner-spin-button, 
 input[type=number]::-webkit-outer-spin-button { 

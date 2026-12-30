@@ -31,6 +31,27 @@ function errorResponse(message: string, status = 500) {
     return jsonResponse({ error: message }, status);
 }
 
+// --- Ownership ---
+
+// Rows written before family_id existed carry the family in tenant_id instead
+const RECIPE_OWNED_BY_FAMILY = `(recipes.family_id = excluded.family_id OR (recipes.family_id IS NULL AND recipes.tenant_id = excluded.family_id))`;
+
+// A deleted recipe leaves a marker row behind. Its ID can be used again, which is how a recipe moves between two of your own families.
+const RECIPE_WRITABLE_BY_FAMILY = `(${RECIPE_OWNED_BY_FAMILY} OR (recipes.name = 'Deleted' AND json_extract(recipes.data, '$.deleted') = 1))`;
+
+function rowsChanged(result: any): boolean {
+    return (result?.meta?.changes ?? 0) > 0;
+}
+
+// The app answers this by giving its own copy a new ID (see uploadRecipe in services/db.ts)
+function idTakenResponse() {
+    return jsonResponse({ error: "This ID belongs to another family", code: "id_taken" }, 409);
+}
+
+function planRowId(familyId: string, planId: string): string {
+    return planId.startsWith(`${familyId}:`) ? planId : `${familyId}:${planId}`;
+}
+
 // --- Crypto Utils ---
 
 async function hashPassword(password: string, salt: string): Promise<string> {
@@ -459,13 +480,27 @@ async function handleRecipes(request: Request, env: Env, ctx: ExecutionContext) 
     if (request.method === 'POST') {
         try {
             const recipe: any = await request.json();
+            if (!recipe || typeof recipe.id !== 'string' || !recipe.id) return errorResponse("Missing ID", 400);
+
             const now = Date.now();
             recipe.updatedAt = now;
             delete recipe.deleted;
-            
-            await env.DB.prepare(
-                "INSERT INTO recipes (id, family_id, name, category, is_favorite, is_archived, share_to_family, data, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET family_id=excluded.family_id, name=excluded.name, category=excluded.category, is_favorite=excluded.is_favorite, is_archived=excluded.is_archived, share_to_family=excluded.share_to_family, data=excluded.data, updated_at=excluded.updated_at"
-            ).bind(recipe.id, session.familyId, recipe.name, recipe.category, recipe.favorite?1:0, recipe.archived?1:0, 1, JSON.stringify(recipe), now).run();
+
+            const previous = await env.DB.prepare("SELECT family_id FROM recipes WHERE id = ?").bind(recipe.id).first();
+
+            // The WHERE clause is the ownership check: another family's row is left alone and no row changes.
+            const result = await env.DB.prepare(
+                `INSERT INTO recipes (id, family_id, name, category, is_favorite, is_archived, share_to_family, data, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 ON CONFLICT(id) DO UPDATE SET family_id=excluded.family_id, name=excluded.name, category=excluded.category, is_favorite=excluded.is_favorite, is_archived=excluded.is_archived, share_to_family=excluded.share_to_family, data=excluded.data, updated_at=excluded.updated_at
+                 WHERE ${RECIPE_WRITABLE_BY_FAMILY}`
+            ).bind(recipe.id, session.familyId, recipe.name ?? '', recipe.category ?? null, recipe.favorite?1:0, recipe.archived?1:0, 1, JSON.stringify(recipe), now).run();
+
+            if (!rowsChanged(result)) return idTakenResponse();
+
+            // A deleted recipe's ID moved to another family: links to the old recipe must not open the new one.
+            if (previous && previous.family_id !== session.familyId) {
+                await env.DB.prepare("UPDATE recipe_share_links SET revoked_at = ? WHERE recipe_id = ? AND revoked_at IS NULL").bind(now, recipe.id).run();
+            }
             return jsonResponse({ success: true, timestamp: now });
         } catch(e: any) { return errorResponse(e.message); }
     }
@@ -480,9 +515,13 @@ async function handleRecipes(request: Request, env: Env, ctx: ExecutionContext) 
         const tombstone = JSON.stringify({ id, deleted: true, updatedAt: now });
         
         try {
-            await env.DB.prepare(
-                "INSERT INTO recipes (id, family_id, name, data, updated_at) VALUES (?, ?, 'Deleted', ?, ?) ON CONFLICT(id) DO UPDATE SET name='Deleted', data=excluded.data, updated_at=excluded.updated_at"
+            const result = await env.DB.prepare(
+                `INSERT INTO recipes (id, family_id, name, data, updated_at) VALUES (?, ?, 'Deleted', ?, ?)
+                 ON CONFLICT(id) DO UPDATE SET name='Deleted', data=excluded.data, updated_at=excluded.updated_at
+                 WHERE ${RECIPE_OWNED_BY_FAMILY}`
             ).bind(id, session.familyId, tombstone, now).run();
+
+            if (!rowsChanged(result)) return errorResponse("Recipe not found", 404);
 
             // Cleanup old tombstones scoped to family
             const thirtyDaysAgo = Date.now() - (30 * 24 * 60 * 60 * 1000);
@@ -513,16 +552,26 @@ async function handlePlans(request: Request, env: Env) {
 
     if (request.method === 'POST') {
         const plan: any = await request.json();
-        await env.DB.prepare(
-            "INSERT INTO meal_plans (id, family_id, date, slot, recipe_id, data, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at"
-        ).bind(plan.id, session.familyId, plan.date, plan.slot, plan.recipeId, JSON.stringify(plan), Date.now()).run();
+        if (!plan || typeof plan.id !== 'string' || !plan.id) return errorResponse("Missing ID", 400);
+
+        // Plan IDs are "date_slot", so two families use the same ones. Rows are kept apart by a family prefix.
+        const rowId = planRowId(session.familyId, plan.id);
+        await env.DB.batch([
+            // Older rows were saved without the prefix
+            env.DB.prepare("DELETE FROM meal_plans WHERE id = ? AND family_id = ?").bind(plan.id, session.familyId),
+            env.DB.prepare(
+                `INSERT INTO meal_plans (id, family_id, date, slot, recipe_id, data, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+                 ON CONFLICT(id) DO UPDATE SET date=excluded.date, slot=excluded.slot, recipe_id=excluded.recipe_id, data=excluded.data, updated_at=excluded.updated_at
+                 WHERE meal_plans.family_id = excluded.family_id`
+            ).bind(rowId, session.familyId, plan.date ?? null, plan.slot ?? null, plan.recipeId ?? null, JSON.stringify(plan), Date.now())
+        ]);
         return jsonResponse({ success: true });
     }
 
     if (request.method === 'DELETE') {
         const id = url.searchParams.get("id");
         if (!id) return errorResponse("Missing ID", 400);
-        await env.DB.prepare("DELETE FROM meal_plans WHERE id = ? AND family_id = ?").bind(id, session.familyId).run();
+        await env.DB.prepare("DELETE FROM meal_plans WHERE id IN (?, ?) AND family_id = ?").bind(id, planRowId(session.familyId, id), session.familyId).run();
         return jsonResponse({ success: true });
     }
     return errorResponse("Method Not Allowed", 405);
@@ -544,9 +593,10 @@ async function handleRestaurants(request: Request, env: Env) {
 
     if (request.method === 'POST') {
         const r: any = await request.json();
+        if (!r || typeof r.id !== 'string' || !r.id) return errorResponse("Missing ID", 400);
         const now = Date.now();
         r.updatedAt = now;
-        await env.DB.prepare(
+        const result = await env.DB.prepare(
             `INSERT INTO restaurants (id, family_id, name, cuisine_tags, stars, price, notes, go_to_order, last_visited_at, data, updated_at, created_at) 
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT(id) DO UPDATE SET 
@@ -558,8 +608,10 @@ async function handleRestaurants(request: Request, env: Env) {
              go_to_order=excluded.go_to_order, 
              last_visited_at=excluded.last_visited_at, 
              data=excluded.data, 
-             updated_at=excluded.updated_at`
+             updated_at=excluded.updated_at
+             WHERE restaurants.family_id = excluded.family_id`
         ).bind(r.id, session.familyId, r.name, JSON.stringify(r.cuisineTags||[]), r.stars||0, r.price||'', r.notes||'', r.goToOrder||'', r.lastVisitedAt||null, JSON.stringify(r), now, r.createdAt||now).run();
+        if (!rowsChanged(result)) return idTakenResponse();
         return jsonResponse({ success: true });
     }
 

@@ -437,7 +437,7 @@ export const apiCall = async (endpoint: string, method: string = 'GET', body?: a
         if (res.status === 401) {
             // Once a device or browser is logged in, it must NEVER auto log out!
             // First check if we have saved credentials to silently re-authenticate in the background
-            if (!options?.isRetry) {
+            if (!options?.isRetry && !options?.customToken) {
                 const currentFamId = getCurrentFamilyId();
                 const sessions = getSavedSessions();
                 const currentSession = (currentFamId && currentFamId !== 'private')
@@ -496,6 +496,7 @@ export const apiCall = async (endpoint: string, method: string = 'GET', body?: a
             }
             const error: any = new Error(err.error || res.statusText);
             error.status = res.status;
+            error.code = err.code;
             throw error;
         }
 
@@ -533,53 +534,31 @@ export const retrySync = async () => {
 
     for (const item of queue) {
         try {
-            // Sync actions should generally be silent if they fail auth, 
-            // as they run in background.
-            const opts = { skipAuthRedirect: true };
-            
             // If the item specifies a targetFamilyId, we need to use that family's token
-            let customHeaders: Record<string, string> | undefined;
+            let customToken: string | undefined;
             if (item.targetFamilyId) {
-                const sessions = getSavedSessions();
-                const targetSession = sessions.find(s => s.id === item.targetFamilyId);
-                if (targetSession) {
-                    customHeaders = { 'Authorization': `Bearer ${targetSession.token}` };
-                } else {
+                customToken = getFamilyToken(item.targetFamilyId);
+                if (!customToken) {
                     // If we don't have the session anymore, we can't sync it. Remove it.
                     console.warn(`Removing sync item ${item.id} because target session ${item.targetFamilyId} is missing`);
                     await removeFromSyncQueue(item.id);
                     continue;
                 }
             }
-
-            // Helper to make the call with custom headers if needed
-            const doApiCall = async (endpoint: string, method: string, data?: any) => {
-                if (customHeaders) {
-                    const res = await fetch(`${getApiBase()}${endpoint}`, {
-                        method,
-                        headers: { 'Content-Type': 'application/json', ...customHeaders },
-                        body: data ? JSON.stringify(data) : undefined
-                    });
-                    if (!res.ok) {
-                        const err: any = new Error("Sync failed");
-                        err.status = res.status;
-                        throw err;
-                    }
-                } else {
-                    await apiCall(endpoint, method, data, opts);
-                }
-            };
+            const opts = { skipAuthRedirect: true, customToken };
 
             if (item.store === STORE_RECIPES) {
-                if (item.action === 'upsert') await doApiCall('/recipes', 'POST', item.data);
-                if (item.action === 'delete') await doApiCall(`/recipes?id=${item.id}`, 'DELETE');
+                if (item.action === 'upsert') await postRecipe(item.data, customToken);
+                if (item.action === 'delete') await apiCall(`/recipes?id=${item.id}`, 'DELETE', undefined, opts);
             } else if (item.store === STORE_RESTAURANTS) {
-                if (item.action === 'upsert') await doApiCall('/restaurants', 'POST', item.data);
-                if (item.action === 'delete') await doApiCall(`/restaurants?id=${item.id}`, 'DELETE');
+                if (item.action === 'upsert') await apiCall('/restaurants', 'POST', item.data, opts);
+                if (item.action === 'delete') await apiCall(`/restaurants?id=${item.id}`, 'DELETE', undefined, opts);
             } 
             // NOTE: Shopping sync removed
             // ... handle other stores
-            await removeFromSyncQueue(item.id);
+            // If the recipe was edited again while this was sending, the newer edit stays in the queue
+            const waiting = (await idb.getSyncQueue()).find(q => q.id === item.id);
+            if (!waiting || waiting.timestamp === item.timestamp) await removeFromSyncQueue(item.id);
         } catch (e: any) {
             console.error("Sync failed for item", item, e);
             // If the error is a client-side error (4xx) but NOT 401 (auth issue),
@@ -643,8 +622,17 @@ export const syncDown = async () => {
             const localRecipes = await idb.getAll<Recipe>(STORE_RECIPES);
             const localMap = new Map(localRecipes.map(r => [r.id, r]));
 
+            // Changes that haven't reached the server yet: what the server says about these recipes is out of date
+            const queue = await idb.getSyncQueue();
+            const waitingToSave = new Set(queue.filter(q => q.action === 'upsert').map(q => q.id));
+            const waitingToDelete = new Set(queue.filter(q => q.action === 'delete').map(q => q.id));
+
             // Process merges
             for (const [id, versions] of grouped) {
+                if (waitingToDelete.has(id)) {
+                    localMap.delete(id);
+                    continue;
+                }
                 const local = localMap.get(id);
                 if (local) {
                     versions.push(local);
@@ -686,7 +674,7 @@ export const syncDown = async () => {
 
             // Clean up hard-deleted/unlinked shared recipes
             for (const [id, localRecipe] of localMap) {
-                if (localRecipe.shareToFamily) {
+                if (localRecipe.shareToFamily && !waitingToSave.has(id)) {
                     const relevantTenants = localRecipe.tenantIds?.length ? localRecipe.tenantIds : [localRecipe.familyId];
                     // Which of the relevant tenants are we currently successfully connected to?
                     const myRelevantTenants = relevantTenants.filter(tid => !tid || successfulSessionIds.has(tid));
@@ -913,7 +901,59 @@ export const normalizeRecipeImages = (recipe: Recipe): Recipe => {
     return cleaned;
 };
 
-export const upsertRecipe = async (recipe: Recipe, options?: { localOnly?: boolean }) => {
+const getFamilyToken = (familyId?: string | null): string | undefined => {
+    if (!familyId) return undefined;
+    return getSavedSessions().find(s => s.id === familyId)?.token;
+};
+
+// Moves everything on this device that points at a recipe over to its new ID
+const moveRecipeReferences = async (oldId: string, newId: string) => {
+    for (const review of await getReviewsForTarget(oldId)) {
+        await idb.put(STORE_REVIEWS, { ...review, targetId: newId });
+    }
+    for (const plan of await idb.getAll<MealPlan>(STORE_PLANS)) {
+        if (plan.recipeId === oldId) await idb.put(STORE_PLANS, { ...plan, recipeId: newId });
+    }
+    for (const item of await idb.getAll<ShoppingItem>(STORE_SHOPPING)) {
+        if (item.recipeId === oldId) await idb.put(STORE_SHOPPING, { ...item, recipeId: newId });
+    }
+    const cookNotes = safeGetItem(`user_mistakes_${oldId}`);
+    if (cookNotes) {
+        safeSetItem(`user_mistakes_${newId}`, cookNotes);
+        safeRemoveItem(`user_mistakes_${oldId}`);
+    }
+};
+
+// Sends a recipe to a family's kitchen. If the server says another family already uses this ID
+// (for example a recipe that was shared by link before joining a family), our copy gets a new ID.
+const postRecipe = async (recipe: Recipe, customToken?: string): Promise<Recipe> => {
+    const options = { skipAuthRedirect: true, customToken };
+    try {
+        await apiCall('/recipes', 'POST', recipe, options);
+        return recipe;
+    } catch (e: any) {
+        if (e.code !== 'id_taken') throw e;
+    }
+
+    const copy: Recipe = { ...recipe, id: uuidv4() };
+    const local = await idb.getOne<Recipe>(STORE_RECIPES, recipe.id);
+    if (local) {
+        await idb.put(STORE_RECIPES, { ...local, id: copy.id });
+        await moveRecipeReferences(recipe.id, copy.id);
+        await idb.remove(STORE_RECIPES, recipe.id);
+        window.dispatchEvent(new CustomEvent('recipe-id-changed', { detail: { from: recipe.id, to: copy.id } }));
+        window.dispatchEvent(new Event('recipes-updated'));
+    }
+    try {
+        await apiCall('/recipes', 'POST', copy, options);
+    } catch (e: any) {
+        await addToSyncQueue({ id: copy.id, action: 'upsert', data: copy, store: STORE_RECIPES, timestamp: Date.now(), targetFamilyId: copy.familyId });
+    }
+    return copy;
+};
+
+// Saves a recipe. Returns it as saved, because its ID can change while it's sent to the family.
+export const upsertRecipe = async (recipe: Recipe, options?: { localOnly?: boolean }): Promise<Recipe> => {
     // Normalize image URLs to portable canonical paths
     recipe = normalizeRecipeImages(recipe);
 
@@ -928,34 +968,18 @@ export const upsertRecipe = async (recipe: Recipe, options?: { localOnly?: boole
 
     await idb.put(STORE_RECIPES, recipe);
     
-    if (options?.localOnly) return; 
+    if (options?.localOnly) return recipe;
 
     if (hasAuthToken() && recipe.shareToFamily) {
-        const targetFamilyId = recipe.familyId || currentFamilyId;
-        const sessions = getSavedSessions();
-        const targetSession = sessions.find(s => s.id === targetFamilyId);
-        
-        let customHeaders;
-        if (targetSession && targetFamilyId !== currentFamilyId) {
-             customHeaders = { 'Authorization': `Bearer ${targetSession.token}` };
-        }
-
+        const targetFamilyId = recipe.familyId || currentFamilyId || undefined;
         try {
-            if (customHeaders) {
-                const res = await fetch(`${getApiBase()}/recipes`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', ...customHeaders },
-                    body: JSON.stringify(recipe)
-                });
-                if (!res.ok) throw new Error("Sync failed");
-            } else {
-                await apiCall('/recipes', 'POST', recipe);
-            }
+            return await postRecipe(recipe, getFamilyToken(targetFamilyId));
         } catch (e) {
             // Queue for sync
             await addToSyncQueue({ id: recipe.id, action: 'upsert', data: recipe, store: STORE_RECIPES, timestamp: Date.now(), targetFamilyId });
         }
     }
+    return recipe;
 };
 
 export const deleteRecipe = async (id: string, options?: { keepReviews?: boolean }) => {
@@ -969,75 +993,23 @@ export const deleteRecipe = async (id: string, options?: { keepReviews?: boolean
     await idb.remove(STORE_RECIPES, id);
     
     if (hasAuthToken() && recipe?.shareToFamily) {
-        const sessions = getSavedSessions();
-        const targetSession = sessions.find(s => s.id === targetFamilyId);
-        
-        let customHeaders;
-        if (targetSession && targetFamilyId !== getCurrentFamilyId()) {
-             customHeaders = { 'Authorization': `Bearer ${targetSession.token}` };
-        }
-
         try {
-            if (customHeaders) {
-                const res = await fetch(`${getApiBase()}/recipes?id=${id}`, {
-                    method: 'DELETE',
-                    headers: { 'Content-Type': 'application/json', ...customHeaders }
-                });
-                if (!res.ok) throw new Error("Sync failed");
-            } else {
-                await apiCall(`/recipes?id=${id}`, 'DELETE');
-            }
+            await apiCall(`/recipes?id=${id}`, 'DELETE', undefined, { skipAuthRedirect: true, customToken: getFamilyToken(targetFamilyId) });
         } catch (e) {
-            await addToSyncQueue({ id, action: 'delete', store: STORE_RECIPES, timestamp: Date.now(), targetFamilyId });
+            await addToSyncQueue({ id, action: 'delete', store: STORE_RECIPES, timestamp: Date.now(), targetFamilyId: targetFamilyId || undefined });
         }
-    }
-};
-
-export const crossPostRecipe = async (recipe: Recipe, targetFamilyId: string) => {
-    const sessions = getSavedSessions();
-    const targetSession = sessions.find(s => s.id === targetFamilyId);
-    
-    if (!targetSession) {
-        console.warn(`Skipping cross-post to ${targetFamilyId}: Not authenticated`);
-        return;
-    }
-    
-    // Ensure the recipe is set to be shared
-    const sharedRecipe = { ...recipe, shareToFamily: true, familyId: targetFamilyId };
-
-    try {
-        // Manual fetch with different token
-        const headers: Record<string, string> = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${targetSession.token}` };
-        const res = await fetch(`${getApiBase()}/recipes`, {
-            method: 'POST',
-            headers,
-            body: JSON.stringify(sharedRecipe)
-        });
-        
-        if (!res.ok) throw new Error("Failed to cross-post");
-    } catch (e) {
-        // Queue for sync using the target family's token
-        await addToSyncQueue({ id: recipe.id, action: 'upsert', data: sharedRecipe, store: STORE_RECIPES, timestamp: Date.now(), targetFamilyId });
     }
 };
 
 export const crossDeleteRecipe = async (recipeId: string, targetFamilyId: string) => {
-    const sessions = getSavedSessions();
-    const targetSession = sessions.find(s => s.id === targetFamilyId);
-    
-    if (!targetSession) {
+    const customToken = getFamilyToken(targetFamilyId);
+    if (!customToken) {
         console.warn(`Skipping cross-delete to ${targetFamilyId}: Not authenticated`);
         return;
     }
 
     try {
-        const headers: Record<string, string> = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${targetSession.token}` };
-        const res = await fetch(`${getApiBase()}/recipes?id=${recipeId}`, {
-            method: 'DELETE',
-            headers
-        });
-        
-        if (!res.ok) throw new Error("Failed to cross-delete");
+        await apiCall(`/recipes?id=${recipeId}`, 'DELETE', undefined, { skipAuthRedirect: true, customToken });
     } catch (e) {
         await addToSyncQueue({ id: recipeId, action: 'delete', store: STORE_RECIPES, timestamp: Date.now(), targetFamilyId });
     }
@@ -1333,7 +1305,15 @@ export const upsertRestaurant = async (r: Restaurant, options?: { localOnly?: bo
     if (hasAuthToken() && r.familyId && r.familyId !== 'private') {
         try {
             await apiCall('/restaurants', 'POST', r);
-        } catch (e) {
+        } catch (e: any) {
+            if (e.code === 'id_taken') {
+                // Another family has this ID, for example after moving a place between families: ours gets a new one
+                const oldId = r.id;
+                r = { ...r, id: uuidv4() };
+                await idb.put(STORE_RESTAURANTS, r);
+                for (const review of await getReviewsForTarget(oldId)) await idb.put(STORE_REVIEWS, { ...review, targetId: r.id });
+                await idb.remove(STORE_RESTAURANTS, oldId);
+            }
             // Queue for sync
             await addToSyncQueue({ id: r.id, action: 'upsert', data: r, store: STORE_RESTAURANTS, timestamp: Date.now() });
         }
@@ -1352,43 +1332,31 @@ export const deleteRestaurant = async (id: string) => {
     }
 };
 
+// A place kept in several families has its own ID in each, so one family's copy never overwrites another's
+const restaurantIdInFamily = (restaurantId: string, familyId: string) => `${restaurantId}:${familyId}`;
+
 export const crossPostRestaurant = async (restaurant: Restaurant, targetFamilyId: string) => {
-    const sessions = getSavedSessions();
-    const targetSession = sessions.find(s => s.id === targetFamilyId);
+    const customToken = getFamilyToken(targetFamilyId);
+    if (!customToken) throw new Error("Not authenticated with target family");
     
-    if (!targetSession) throw new Error("Not authenticated with target family");
-    
-    const sharedRestaurant = { ...restaurant, familyId: targetFamilyId };
+    const id = restaurant.familyId === targetFamilyId ? restaurant.id : restaurantIdInFamily(restaurant.id, targetFamilyId);
+    const sharedRestaurant = { ...restaurant, id, familyId: targetFamilyId };
 
     try {
-        // Manual fetch with different token
-        const headers: Record<string, string> = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${targetSession.token}` };
-        const res = await fetch(`${getApiBase()}/restaurants`, {
-            method: 'POST',
-            headers,
-            body: JSON.stringify(sharedRestaurant)
-        });
-        
-        if (!res.ok) throw new Error("Failed to cross-post");
+        await apiCall('/restaurants', 'POST', sharedRestaurant, { skipAuthRedirect: true, customToken });
     } catch (e) {
         // Queue for sync using the target family's token
-        await addToSyncQueue({ id: restaurant.id, action: 'upsert', data: sharedRestaurant, store: STORE_RESTAURANTS, timestamp: Date.now(), targetFamilyId });
+        await addToSyncQueue({ id, action: 'upsert', data: sharedRestaurant, store: STORE_RESTAURANTS, timestamp: Date.now(), targetFamilyId });
     }
 };
 
 export const crossDeleteRestaurant = async (restaurantId: string, targetFamilyId: string) => {
-    const sessions = getSavedSessions();
-    const targetSession = sessions.find(s => s.id === targetFamilyId);
-    
-    if (!targetSession) throw new Error("Not authenticated with target family");
+    const customToken = getFamilyToken(targetFamilyId);
+    if (!customToken) throw new Error("Not authenticated with target family");
 
-    const headers: Record<string, string> = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${targetSession.token}` };
-    const res = await fetch(`${getApiBase()}/restaurants?id=${restaurantId}`, {
-        method: 'DELETE',
-        headers
-    });
-    
-    if (!res.ok) throw new Error("Failed to cross-delete");
+    for (const id of [restaurantId, restaurantIdInFamily(restaurantId, targetFamilyId)]) {
+        await apiCall(`/restaurants?id=${encodeURIComponent(id)}`, 'DELETE', undefined, { skipAuthRedirect: true, customToken });
+    }
 };
 
 export const createVoteSession = async (subset?: Restaurant[], mode: 'list' | 'swipe' = 'list'): Promise<VoteSession | null> => {

@@ -621,7 +621,15 @@ const App: React.FC = () => {
     };
     window.addEventListener('auth-changed', handleAuthChange);
 
+    // A recipe can get a new ID while it's sent to a family, so keep the open one open
+    const handleRecipeIdChange = (e: Event) => {
+        const { from, to } = (e as CustomEvent<{ from: string, to: string }>).detail;
+        setActiveRecipeId(current => current === from ? to : current);
+    };
+    window.addEventListener('recipe-id-changed', handleRecipeIdChange);
+
     return () => {
+        window.removeEventListener('recipe-id-changed', handleRecipeIdChange);
         window.removeEventListener('recipes-updated', handleUpdates);
         window.removeEventListener('queue-updated', handleQueueUpdate);
         document.removeEventListener('visibilitychange', handleVisibilityChange);
@@ -1013,31 +1021,42 @@ const App: React.FC = () => {
     }
     const shouldShare = !!familyId && db.hasAuthToken();
 
+    // A link to a recipe that's already in this kitchen just opens it
+    const existing = await db.getRecipe(recipe.id);
+    if (existing) {
+        setSharedRecipeId(null);
+        setShareToken(null);
+        setActiveRecipeId(existing.id);
+        showToast("This recipe is already in your kitchen.", 'success');
+        return;
+    }
+
+    // Our copy gets its own ID, so saving it never touches the recipe it came from
     const cloned: Recipe = {
         ...recipe,
+        id: uuidv4(),
         familyId: familyId || 'private',
-        tenantIds: familyId ? Array.from(new Set([...(recipe.tenantIds || []), familyId])) : [],
+        tenantIds: familyId ? [familyId] : [],
         tenantId: familyId || 'private',
         shareToFamily: shouldShare,
         source: {
+            ...recipe.source,
             name: recipe.source?.name || 'Shared Link',
             author: recipe.addedBy || recipe.source?.author
         },
         addedBy: 'Me',
+        favorite: false,
+        archived: false,
+        averageRating: undefined,
+        reviewCount: undefined,
+        createdAt: Date.now(),
         updatedAt: Date.now()
     };
+    delete cloned.mergedIds;
+    delete cloned.lastOpenedAt;
+    delete cloned.lastCookedAt;
     
-    // Ensure all authenticated sessions are synced
     await db.upsertRecipe(cloned);
-    
-    // Attempt to proactively cross-post to any other existing tenantIds if we have their session
-    if (cloned.tenantIds) {
-      cloned.tenantIds.forEach(tid => {
-        if (tid !== familyId && tid !== 'private') {
-           db.crossPostRecipe(cloned, tid).catch(() => {});
-        }
-      });
-    }
     setSharedRecipeId(null);
     setShareToken(null);
     window.history.replaceState({}, '', window.location.pathname);

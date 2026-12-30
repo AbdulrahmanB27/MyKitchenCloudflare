@@ -4,6 +4,12 @@ A recipe app for the whole kitchen: keep recipes, plan the week, get a shopping 
 
 **[Open the app](https://mykitchen.abodybahjat.workers.dev)** and press "Try it with sample recipes". It works without an account.
 
+<p>
+  <img src="docs/screenshots/recipes.webp" width="31%" alt="The recipe list on a phone">
+  <img src="docs/screenshots/recipe.webp" width="31%" alt="A shakshuka recipe with prep time, servings and ingredients">
+  <img src="docs/screenshots/cook-mode.webp" width="31%" alt="Cook mode on step 4, with the timer from step 3 still running">
+</p>
+
 ## What it does
 
 - **Recipes:** type one in, or paste it as text or JSON. Serving sizes scale every amount. Unsaved typing is kept as a draft.

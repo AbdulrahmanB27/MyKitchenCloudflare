@@ -150,7 +150,7 @@ export const remove = async (storeName: string, id: string): Promise<void> => {
 export const clearAllStores = async (): Promise<void> => {
     try {
         const db = await initDB();
-        const stores = [STORE_RECIPES, STORE_SHOPPING, STORE_PLANS, STORE_RESTAURANTS, STORE_SYNC_QUEUE, STORE_SETTINGS];
+        const stores = [STORE_RECIPES, STORE_SHOPPING, STORE_PLANS, STORE_RESTAURANTS, STORE_REVIEWS, STORE_SYNC_QUEUE, STORE_SETTINGS];
         const tx = db.transaction(stores, 'readwrite');
         stores.forEach(s => tx.objectStore(s).clear());
         return new Promise((resolve, reject) => {

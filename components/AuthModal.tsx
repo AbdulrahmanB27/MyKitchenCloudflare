@@ -3,6 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Lock, Loader, UserPlus, Users, X, ShieldAlert, LogOut, CheckCircle, Plus, Eye, EyeOff, Link as LinkIcon, Settings, Share2, ChevronDown, KeyRound, Globe, Link2 } from 'lucide-react';
 import * as db from '../services/db';
+import { describeDeviceOnlyData } from '../services/backup';
 import { sanitize, isNotEmpty } from '../utils/validation';
 
 interface AuthModalProps {
@@ -14,10 +15,9 @@ interface AuthModalProps {
     showAlert?: (title: string, message: string, onConfirm?: () => void) => void;
     showConfirm?: (title: string, message: string, onConfirm: () => void, onCancel?: () => void) => void;
     onBackup?: () => void;
-    onRestore?: () => void;
 }
 
-const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView = 'login', initialFamilyName = '', showToast, showAlert, showConfirm, onBackup, onRestore }) => {
+const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView = 'login', initialFamilyName = '', showToast, showAlert, showConfirm, onBackup }) => {
     const INPUT_CLASS = "w-full p-3 rounded-xl border border-border-thin dark:border-border-dark bg-bg-subtle dark:bg-card-dark/50 text-text-main dark:text-text-main-dark font-sans outline-none focus:ring-2 focus:ring-forest-green dark:focus:ring-accent-herb transition-all placeholder:text-text-secondary/50";
     const LABEL_CLASS = "block text-xs font-bold text-text-secondary uppercase mb-1";
 
@@ -28,10 +28,10 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
     const [inviteCodeInput, setInviteCodeInput] = useState('');
     
     // Admin Actions State
-    const [adminAction, setAdminAction] = useState<'update'|'delete'|'rename'|'backup'|'images'>('update');
+    const [adminAction, setAdminAction] = useState<'update'|'delete'|'rename'|'images'>('update');
     const [isAdminActionOpen, setIsAdminActionOpen] = useState(false);
     const adminActionDropdownRef = React.useRef<HTMLDivElement>(null);
-    const submitTypeRef = React.useRef<'backup'|'restore'|'scan_images'|'clean_images'|null>(null);
+    const submitTypeRef = React.useRef<'scan_images'|'clean_images'|null>(null);
     const [imageStats, setImageStats] = useState<{ total: number; totalSizeBytes: number; unused: { key: string; size: number }[] } | null>(null);
     const [imagesToKeep, setImagesToKeep] = useState<Set<string>>(new Set());
     const [imageCleanupResult, setImageCleanupResult] = useState<string | null>(null);
@@ -55,6 +55,7 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
     const [drawerFamilyId, setDrawerFamilyId] = useState<string | null>(null);
     
     const [refreshTrigger, setRefreshTrigger] = useState(0);
+    const [dataToErase, setDataToErase] = useState<string[] | null>(null); // Set while asking about Log Out All
     const [confirmLeaveFamily, setConfirmLeaveFamily] = useState<{ id: string, name: string } | null>(null);
 
     const sessions = db.getSavedSessions();
@@ -341,8 +342,6 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
         } else if (adminAction === 'rename') {
             actionType = 'rename_family';
             payload.newFamilyName = newFamilyName;
-        } else if (adminAction === 'backup') {
-            actionType = 'verify';
         } else if (adminAction === 'images') {
             actionType = submitTypeRef.current === 'clean_images' ? 'cleanup_images' : 'image_stats';
             if (actionType === 'cleanup_images') payload.keys = imagesToDelete.map(image => image.key);
@@ -364,13 +363,6 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
                     setImagesToKeep(new Set());
                     setImageCleanupResult(null);
                 }
-            } else if (adminAction === 'backup') {
-                if (submitTypeRef.current === 'backup' && onBackup) {
-                    onBackup();
-                } else if (submitTypeRef.current === 'restore' && onRestore) {
-                    onRestore();
-                }
-                onClose();
             } else if (adminAction === 'delete') {
                 if (showToast) showToast('Family deleted.');
                 db.logout(targetSession.id); // Log out specifically this one
@@ -612,7 +604,6 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
                                                 <button type="button" onClick={() => setAdminAction('update')} className={`pb-2 px-2 text-xs font-bold whitespace-nowrap transition-colors ${adminAction === 'update' ? 'text-forest-green dark:text-accent-herb border-b-2 border-forest-green dark:border-accent-herb' : 'text-text-secondary hover:text-text-main dark:hover:text-white'}`}>Update Passwords</button>
                                                 <button type="button" onClick={() => setAdminAction('rename')} className={`pb-2 px-2 text-xs font-bold whitespace-nowrap transition-colors ${adminAction === 'rename' ? 'text-forest-green dark:text-accent-herb border-b-2 border-forest-green dark:border-accent-herb' : 'text-text-secondary hover:text-text-main dark:hover:text-white'}`}>Rename Family</button>
                                                 <button type="button" onClick={() => setAdminAction('images')} className={`pb-2 px-2 text-xs font-bold whitespace-nowrap transition-colors ${adminAction === 'images' ? 'text-forest-green dark:text-accent-herb border-b-2 border-forest-green dark:border-accent-herb' : 'text-text-secondary hover:text-text-main dark:hover:text-white'}`}>Image Clean-up</button>
-                                                <button type="button" onClick={() => setAdminAction('backup')} className={`pb-2 px-2 text-xs font-bold whitespace-nowrap transition-colors ${adminAction === 'backup' ? 'text-forest-green dark:text-accent-herb border-b-2 border-forest-green dark:border-accent-herb' : 'text-text-secondary hover:text-text-main dark:hover:text-white'}`}>Backup & Restore</button>
                                                 <button type="button" onClick={() => setAdminAction('delete')} className={`pb-2 px-2 text-xs font-bold whitespace-nowrap transition-colors ${adminAction === 'delete' ? 'text-red-500 border-b-2 border-red-500' : 'text-text-secondary hover:text-red-500'}`}>Delete Family</button>
                                             </div>
 
@@ -683,28 +674,11 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
                                                     </div>
                                                 )}
 
-                                                {adminAction === 'backup' && (
-                                                    <div className="p-3 bg-blue-50 dark:bg-blue-900/10 text-blue-800 dark:text-blue-300 text-xs rounded-lg border border-blue-200 dark:border-blue-900/30">
-                                                        Export all your data to a JSON file, or import an existing data file.
-                                                    </div>
-                                                )}
-
                                                 <div className="pt-2 border-t border-border-thin dark:border-border-dark">
                                                     <label className="block text-[10px] font-bold text-text-secondary uppercase mb-1">Current Admin Password</label>
-                                                    <input required type="password" value={adminPassword} onChange={e => setAdminPassword(e.target.value)} className="w-full p-2 text-sm rounded bg-white dark:bg-card-dark border border-red-300 dark:border-red-900 focus:border-red-500 outline-none mb-3 text-text-main dark:text-white" placeholder={adminAction === 'backup' ? "Required to verify identity" : "Required to save changes"} />
+                                                    <input required type="password" value={adminPassword} onChange={e => setAdminPassword(e.target.value)} className="w-full p-2 text-sm rounded bg-white dark:bg-card-dark border border-red-300 dark:border-red-900 focus:border-red-500 outline-none mb-3 text-text-main dark:text-white" placeholder={adminAction === 'images' ? "Required to check photos" : "Required to save changes"} />
                                                     
-                                                    {adminAction === 'backup' ? (
-                                                        <div className="grid grid-cols-2 gap-2">
-                                                            <button type="submit" disabled={loading} onClick={() => submitTypeRef.current = 'backup'} className="w-full py-2 bg-text-main text-white dark:bg-white dark:text-black font-bold rounded-lg text-sm flex items-center justify-center gap-2 hover:bg-black dark:hover:bg-gray-200">
-                                                                {loading && submitTypeRef.current === 'backup' && <Loader size={14} className="animate-spin" />}
-                                                                Backup Data
-                                                            </button>
-                                                            <button type="submit" disabled={loading} onClick={() => submitTypeRef.current = 'restore'} className="w-full py-2 bg-text-main text-white dark:bg-white dark:text-black font-bold rounded-lg text-sm flex items-center justify-center gap-2 hover:bg-black dark:hover:bg-gray-200">
-                                                                {loading && submitTypeRef.current === 'restore' && <Loader size={14} className="animate-spin" />}
-                                                                Restore Data
-                                                            </button>
-                                                        </div>
-                                                    ) : adminAction === 'images' ? (
+                                                    {adminAction === 'images' ? (
                                                         <div className="grid grid-cols-2 gap-2">
                                                             <button type="submit" disabled={loading} onClick={() => submitTypeRef.current = 'scan_images'} className="w-full py-2 bg-text-main text-white dark:bg-white dark:text-black font-bold rounded-lg text-xs flex items-center justify-center gap-1.5 hover:bg-black dark:hover:bg-gray-200">
                                                                 {loading && submitTypeRef.current === 'scan_images' && <Loader size={14} className="animate-spin" />}
@@ -772,6 +746,30 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
                                 )}
                             </AnimatePresence>
                             
+                            {dataToErase && (
+                                <div className="fixed inset-0 z-[170] flex items-center justify-center p-4 bg-black/40 backdrop-blur-[2px]" onClick={() => setDataToErase(null)}>
+                                    <div role="alertdialog" aria-modal="true" aria-labelledby="log-out-title" className="w-full max-w-sm bg-white dark:bg-card-dark p-6 rounded-2xl shadow-2xl border border-border-thin dark:border-border-dark" onClick={e => e.stopPropagation()}>
+                                        <h4 id="log-out-title" className="text-base font-bold text-text-main dark:text-white">Log out and erase this device?</h4>
+                                        {dataToErase.length > 0 ? (
+                                            <>
+                                                <p className="text-sm text-text-secondary dark:text-text-secondary-dark mt-2">This erases for good:</p>
+                                                <ul className="list-disc pl-5 mt-1 text-sm text-text-main dark:text-white space-y-1">
+                                                    {dataToErase.map(line => <li key={line}>{line}</li>)}
+                                                </ul>
+                                            </>
+                                        ) : (
+                                            <p className="text-sm text-text-secondary dark:text-text-secondary-dark mt-2">Nothing here is only on this device.</p>
+                                        )}
+                                        {sessions.length > 0 && <p className="text-sm text-text-secondary dark:text-text-secondary-dark mt-2">Family recipes stay with your family and come back when you sign in again.</p>}
+                                        <div className="flex flex-col gap-2 mt-5">
+                                            {dataToErase.length > 0 && onBackup && <button onClick={onBackup} className="w-full py-3 rounded-xl bg-forest-green dark:bg-accent-herb text-white dark:text-black text-sm font-bold">Save a backup first</button>}
+                                            <button onClick={() => db.logout()} className="w-full py-3 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-bold">Log out and erase</button>
+                                            <button onClick={() => setDataToErase(null)} className="w-full py-2 text-sm font-bold text-text-secondary hover:text-text-main dark:hover:text-white">Cancel</button>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
+
                             <div className="pt-4 border-t border-border-thin dark:border-border-dark flex flex-col gap-2">
                                 <button onClick={() => setMode('login')} className="w-full py-3 rounded-xl border border-dashed border-border-thin dark:border-border-dark text-text-secondary hover:text-forest-green dark:hover:text-accent-herb hover:border-forest-green/50 dark:hover:border-accent-herb/50 transition-colors flex items-center justify-center gap-2 font-medium hover:bg-white dark:hover:bg-white/5">
                                     <Lock size={18} /> Join with Family Password
@@ -782,7 +780,7 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
                                 <button onClick={() => setMode('register')} className="w-full py-3 rounded-xl border border-dashed border-border-thin dark:border-border-dark text-text-secondary hover:text-forest-green dark:hover:text-accent-herb hover:border-forest-green/50 dark:hover:border-accent-herb/50 transition-colors flex items-center justify-center gap-2 font-medium hover:bg-white dark:hover:bg-white/5">
                                     <UserPlus size={18} /> Create New Family
                                 </button>
-                                <button onClick={() => db.logout()} className="w-full py-3 rounded-xl bg-red-50 dark:bg-red-500/10 text-red-500 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-500/20 transition-colors flex items-center justify-center gap-2 font-bold mt-2 border border-red-100 dark:border-red-500/20">
+                                <button onClick={async () => setDataToErase(await describeDeviceOnlyData())} className="w-full py-3 rounded-xl bg-red-50 dark:bg-red-500/10 text-red-500 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-500/20 transition-colors flex items-center justify-center gap-2 font-bold mt-2 border border-red-100 dark:border-red-500/20">
                                     <LogOut size={18} /> Log Out All
                                 </button>
                             </div>

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { X, Moon, Sun, Monitor, FlaskConical, Palette } from 'lucide-react';
+import { X, Moon, Sun, Monitor, FlaskConical, Palette, Database, Download, Upload } from 'lucide-react';
 import { AppSettings } from '../types';
 import { ENABLE_RESTAURANTS, ENABLE_RECIPE_SWIPE, ENABLE_VOICE_EXPERIMENTAL } from '../constants';
 
@@ -7,9 +7,11 @@ interface SettingsModalProps {
     onClose: () => void;
     settings: AppSettings;
     onUpdateSettings: (settings: AppSettings) => void;
+    onExport: () => void;
+    onImport: () => void;
 }
 
-const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, settings, onUpdateSettings }) => {
+const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, settings, onUpdateSettings, onExport, onImport }) => {
     const modalRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
@@ -98,6 +100,20 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, settings, onUpda
                                 <input type="checkbox" className="sr-only peer" checked={!!settings.compactMobileView} onChange={(e) => onUpdateSettings({ ...settings, compactMobileView: e.target.checked })} />
                                 <div className="w-11 h-6 bg-gray-300 peer-focus:outline-none dark:bg-gray-700 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-forest-green dark:peer-checked:bg-accent-herb"></div>
                             </label>
+                        </div>
+                    </div>
+
+                    {/* Backup */}
+                    <div>
+                        <h3 className="text-sm font-bold text-text-main dark:text-white uppercase mb-3 flex items-center gap-2">
+                            <Database size={16} /> Your Data
+                        </h3>
+                        <div className="bg-bg-subtle dark:bg-card-dark rounded-xl p-4 border border-border-thin dark:border-border-dark">
+                            <p className="text-xs text-text-secondary">A backup holds your recipes, ratings, planner, shopping list, places and settings. Photos stay online and are linked from it. Importing adds what's missing and leaves the rest as it is.</p>
+                            <div className="grid grid-cols-2 gap-3 mt-4">
+                                <button onClick={onExport} className="py-2.5 rounded-lg bg-forest-green dark:bg-accent-herb text-white dark:text-black text-sm font-bold flex items-center justify-center gap-2"><Download size={16} /> Export</button>
+                                <button onClick={onImport} className="py-2.5 rounded-lg border border-border-thin dark:border-border-dark text-text-main dark:text-white text-sm font-bold flex items-center justify-center gap-2 hover:bg-black/5 dark:hover:bg-white/5"><Upload size={16} /> Import</button>
+                            </div>
                         </div>
                     </div>
 

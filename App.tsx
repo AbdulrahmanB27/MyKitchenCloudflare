@@ -2,8 +2,9 @@
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { Search, Plus, ChevronLeft, ChevronRight, Cloud, CloudOff, Users, User, RefreshCw, Loader2, UtensilsCrossed, AlertCircle, Check, BookOpen, Calendar, ShoppingCart, Menu, X as CloseIcon, Archive, Refrigerator, Settings, Link as LinkIcon, Play } from 'lucide-react';
-import { Recipe, AppSettings, RecipeCategory, SortOption, Review } from './types';
+import { Recipe, AppSettings, RecipeCategory, SortOption } from './types';
 import * as db from './services/db';
+import { downloadBackup, restoreBackup } from './services/backup';
 import { ENABLE_RESTAURANTS, ENABLE_RECIPE_SWIPE, ENABLE_VOICE_EXPERIMENTAL } from './constants';
 import { v4 as uuidv4 } from 'uuid';
 import { sanitize } from './utils/validation';
@@ -16,7 +17,6 @@ import MealPlanner from './components/MealPlanner';
 import Recommendations from './components/Recommendations';
 import RestaurantList from './components/RestaurantList';
 import AuthModal from './components/AuthModal';
-import ExportModal, { ExportOptions } from './components/ExportModal';
 import PublicRecipeView from './components/PublicRecipeView';
 import SortMenu from './components/SortMenu';
 import DeleteConfirmationModal from './components/DeleteConfirmationModal';
@@ -140,7 +140,6 @@ const App: React.FC = () => {
   const [publicFamilyView, setPublicFamilyView] = useState<{ familyName: string, recipes: Recipe[] } | null>(null);
   const [isLoadingLink, setIsLoadingLink] = useState(false);
 
-  const [showExportModal, setShowExportModal] = useState(false);
   
   // Delete Modal State
   const [showDeleteModal, setShowDeleteModal] = useState(false);
@@ -208,106 +207,34 @@ const App: React.FC = () => {
     fileInputRef.current?.click();
   };
 
-  const handleFileImport = (event: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileImport = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
+    event.target.value = ''; // So the same file can be picked again
     if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = async (e) => {
-      try {
-        const content = e.target?.result as string;
-        const imported = JSON.parse(content);
-        
-        let recipesToImport: any[] = [];
-        let reviewsToImport: any[] = [];
-
-        if (Array.isArray(imported)) {
-            recipesToImport = imported;
-        } else {
-            if (imported.recipes && Array.isArray(imported.recipes)) {
-                recipesToImport = imported.recipes;
-            } else if (imported.name) {
-                 recipesToImport = [imported];
-            }
-            
-            if (imported.reviews && Array.isArray(imported.reviews)) {
-                reviewsToImport = imported.reviews;
-            }
+    try {
+        const result = await restoreBackup(await file.text());
+        if (result.settings) {
+            setSettings(result.settings);
+            applyTheme(result.settings.theme);
         }
-        
-        let count = 0;
-        let reviewCount = 0;
-
-        // Import reviews from top-level if exists
-        for (const r of reviewsToImport) {
-            await db.addReview(r);
-            reviewCount++;
-        }
-
-        for (const r of recipesToImport) {
-            if (r.name && r.ingredients && r.instructions) {
-                const shouldShare = r.shareToFamily !== undefined ? r.shareToFamily : false;
-                
-                // Extract legacy embedded reviews
-                if (r.reviews && Array.isArray(r.reviews)) {
-                    for (const oldR of r.reviews) {
-                        const newReview: Review = {
-                            id: oldR.id || uuidv4(),
-                            targetId: r.id,
-                            targetType: 'recipe',
-                            rating: oldR.rating,
-                            date: oldR.date,
-                            text: oldR.text
-                        };
-                        await db.addReview(newReview);
-                        reviewCount++;
-                    }
-                }
-
-                // Remove legacy reviews if present in import
-                const { reviews, ...cleanRecipe } = r;
-                await db.upsertRecipe({ ...cleanRecipe, shareToFamily: shouldShare });
-                count++;
-            }
-        }
-
         await loadData();
-        showToast(`Imported ${count} recipes and ${reviewCount} reviews.`, 'success');
-      } catch (err) {
+        const parts = [`Added ${result.recipes} ${result.recipes === 1 ? 'recipe' : 'recipes'}`];
+        if (result.other > 0) parts.push(`${result.other} other items`);
+        showToast(`${parts.join(' and ')}.${result.alreadyHere > 0 ? ` ${result.alreadyHere} ${result.alreadyHere === 1 ? 'was' : 'were'} already here.` : ''}`, 'success');
+    } catch (err: any) {
         console.error(err);
-        showToast('Failed to import recipes. Invalid JSON.', 'error');
-      }
-      if (fileInputRef.current) fileInputRef.current.value = '';
-    };
-    reader.readAsText(file);
+        showToast(err instanceof SyntaxError ? "That file can't be read. Pick a backup saved from MyKitchen." : err.message, 'error');
+    }
   };
 
-  const handleExport = async (options: ExportOptions) => {
-    const dataToExport: any = {
-      version: 1,
-      timestamp: Date.now(),
-      recipes: recipes, 
-    };
-
-    if (options.includeReviews) {
-        const allReviews = await db.getAllReviews();
-        dataToExport.reviews = allReviews;
+  const handleExport = async () => {
+    try {
+        const backup = await downloadBackup();
+        showToast(`Backup saved with ${backup.recipes.length} ${backup.recipes.length === 1 ? 'recipe' : 'recipes'}.`, 'success');
+    } catch (err) {
+        console.error(err);
+        showToast("The backup couldn't be saved. Try again.", 'error');
     }
-
-    if (options.includeSettings) {
-      dataToExport.settings = settings;
-    }
-
-    const blob = new Blob([JSON.stringify(dataToExport, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `mykitchen_backup_${new Date().toISOString().split('T')[0]}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    setShowExportModal(false);
   };
 
   // --- Effects ---
@@ -322,10 +249,6 @@ const App: React.FC = () => {
         }
         if (showAuthModal) {
           closeAuthModal();
-          return;
-        }
-        if (showExportModal) {
-          setShowExportModal(false);
           return;
         }
         // The recipe form handles Escape itself, because it may hold changes that aren't saved
@@ -347,7 +270,7 @@ const App: React.FC = () => {
 
     window.addEventListener('keydown', handleGlobalKeyDown);
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
-  }, [showDeleteModal, showAuthModal, showExportModal, isFormOpen, editingRecipe, activeRecipeId, isMobileMenuOpen, currentView]);
+  }, [showDeleteModal, showAuthModal, isFormOpen, editingRecipe, activeRecipeId, isMobileMenuOpen, currentView]);
 
   // --- History Management for Hardware Back Button ---
   const isPoppingState = useRef(false);
@@ -1343,7 +1266,7 @@ const App: React.FC = () => {
                 <Settings size={isSidebarCollapsed ? 24 : 18} className="shrink-0"/>
             </button>
         </div>
-        <input type="file" ref={fileInputRef} onChange={handleFileImport} className="hidden" accept=".json" />
+        <input type="file" ref={fileInputRef} onChange={handleFileImport} className="hidden" accept=".json,application/json" aria-label="Backup file" />
       </aside>
 
       {/* Main Content */}
@@ -1663,9 +1586,8 @@ const App: React.FC = () => {
         </div>
       )}
 
-      {showAuthModal && <AuthModal showToast={showToast} showAlert={showAlert} showConfirm={showConfirm} initialFamilyName={authModalFamilyName} initialView={authModalView} onClose={closeAuthModal} onSuccess={handleAuthSuccess} onBackup={() => setShowExportModal(true)} onRestore={handleImportClick} />}
-      {showSettingsModal && <SettingsModal onClose={() => setShowSettingsModal(false)} settings={settings} onUpdateSettings={handleUpdateSettings} />}
-      {showExportModal && <ExportModal onClose={() => setShowExportModal(false)} onExport={handleExport} totalRecipes={recipes.length} />}
+      {showAuthModal && <AuthModal showToast={showToast} showAlert={showAlert} showConfirm={showConfirm} initialFamilyName={authModalFamilyName} initialView={authModalView} onClose={closeAuthModal} onSuccess={handleAuthSuccess} onBackup={handleExport} />}
+      {showSettingsModal && <SettingsModal onClose={() => setShowSettingsModal(false)} settings={settings} onUpdateSettings={handleUpdateSettings} onExport={handleExport} onImport={handleImportClick} />}
       {isRecipeSwipeMode && (
           <RecipeSwipeMode 
               recipes={filteredRecipes} 

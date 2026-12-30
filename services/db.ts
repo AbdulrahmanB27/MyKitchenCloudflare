@@ -1183,7 +1183,7 @@ export const switchFamily = (familyId: string) => {
     window.dispatchEvent(new CustomEvent('auth-changed'));
 };
 
-export const logout = (familyId?: string) => {
+export const logout = async (familyId?: string) => {
     if (familyId) {
         const sessions = getSavedSessions().filter(s => s.id !== familyId);
         safeSetItem(STORAGE_KEY_SESSIONS, JSON.stringify(sessions));
@@ -1200,7 +1200,7 @@ export const logout = (familyId?: string) => {
         window.dispatchEvent(new CustomEvent('auth-changed'));
     } else {
         safeClear(); 
-        idb.clearAllStores();
+        await idb.clearAllStores();
         window.location.reload();
     }
 };

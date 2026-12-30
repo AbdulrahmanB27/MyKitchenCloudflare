@@ -1,4 +1,4 @@
-// Loads the app's own data layer (services/db.ts) in Node, talking to a test server.
+// Loads the app's own data layer (services/db.ts and backup.ts) in Node, talking to a test server.
 import { build } from 'esbuild';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,7 +10,7 @@ async function bundle() {
     const outfile = join(mkdtempSync(join(tmpdir(), 'mykitchen-test-')), 'db.mjs');
     await build({
         stdin: {
-            contents: `export * from './services/db.ts'; export * as idb from './services/idb.ts';`,
+            contents: `export * from './services/db.ts'; export * as idb from './services/idb.ts'; export * as backup from './services/backup.ts';`,
             resolveDir: process.cwd(), loader: 'ts'
         },
         bundle: true, format: 'esm', platform: 'browser', outfile, logLevel: 'error',

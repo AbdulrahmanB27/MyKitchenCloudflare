@@ -2,6 +2,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Recipe, MealPlan, Ingredient } from '../types';
 import { sanitize } from '../utils/validation';
+import { addDays, getStartOfWeek, toLocalDateKey } from '../utils/dates';
 import * as db from '../services/db';
 import { v4 as uuidv4 } from 'uuid';
 import { ChevronLeft, ChevronRight, Plus, Calendar, Search, Trash2, ShoppingCart } from 'lucide-react';
@@ -31,33 +32,12 @@ const MealPlanner: React.FC<MealPlannerProps> = ({ onOpenMenu, allRecipes, showT
     setPlans(data);
   };
 
-  // --- Date Helpers ---
-  const getStartOfWeek = (date: Date) => {
-    const d = new Date(date);
-    const day = d.getDay();
-    const diff = d.getDate() - day + (day === 0 ? -6 : 1); // Adjust when day is sunday
-    return new Date(d.setDate(diff));
-  };
-
-  const startOfWeek = getStartOfWeek(currentDate);
-  
-  const weekDays = useMemo(() => {
-    const days = [];
-    for (let i = 0; i < 7; i++) {
-        const d = new Date(startOfWeek);
-        d.setDate(startOfWeek.getDate() + i);
-        days.push(d);
-    }
-    return days;
-  }, [startOfWeek]);
-
-  const formatDateKey = (date: Date) => date.toISOString().split('T')[0];
+  const weekStart = toLocalDateKey(getStartOfWeek(currentDate));
+  const weekDays = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(getStartOfWeek(currentDate), i)), [weekStart]);
 
   // --- Handlers ---
   const changeWeek = (delta: number) => {
-      const newDate = new Date(currentDate);
-      newDate.setDate(newDate.getDate() + (delta * 7));
-      setCurrentDate(newDate);
+      setCurrentDate(addDays(currentDate, delta * 7));
   };
 
   const openPicker = (dateStr: string, slot: 'breakfast'|'lunch'|'dinner') => {
@@ -94,8 +74,8 @@ const MealPlanner: React.FC<MealPlannerProps> = ({ onOpenMenu, allRecipes, showT
 
   const addToShoppingList = async () => {
       // Find plans for current week
-      const startStr = formatDateKey(weekDays[0]);
-      const endStr = formatDateKey(weekDays[6]);
+      const startStr = toLocalDateKey(weekDays[0]);
+      const endStr = toLocalDateKey(weekDays[6]);
       
       const weeklyPlans = plans.filter(p => p.date >= startStr && p.date <= endStr);
       
@@ -191,8 +171,8 @@ const MealPlanner: React.FC<MealPlannerProps> = ({ onOpenMenu, allRecipes, showT
             {/* Calendar Grid */}
             <div className="grid grid-cols-1 md:grid-cols-7 gap-4">
                 {weekDays.map(day => {
-                    const dateStr = formatDateKey(day);
-                    const isToday = formatDateKey(new Date()) === dateStr;
+                    const dateStr = toLocalDateKey(day);
+                    const isToday = toLocalDateKey(new Date()) === dateStr;
                     
                     return (
                         <div key={dateStr} className={`flex flex-col gap-3 min-w-[140px] md:min-w-0 ${isToday ? 'bg-forest-green/5 dark:bg-accent-herb/10 rounded-xl -m-2 p-2 ring-1 ring-forest-green/20 dark:ring-accent-herb/20' : ''}`}>

@@ -8,6 +8,7 @@ import { downloadBackup, restoreBackup } from './services/backup';
 import { ENABLE_RESTAURANTS, ENABLE_RECIPE_SWIPE, ENABLE_VOICE_EXPERIMENTAL } from './constants';
 import { v4 as uuidv4 } from 'uuid';
 import { sanitize } from './utils/validation';
+import { addDays, toLocalDateKey } from './utils/dates';
 import { checkIngredientMatch, isSeasoning } from './utils/ingredients';
 import RecipeCard from './components/RecipeCard';
 import RecipeDetail from './components/RecipeDetail';
@@ -361,11 +362,7 @@ const App: React.FC = () => {
           const availableSet = new Set(db.getAvailableIngredients());
 
           const today = new Date();
-          const datesToCheck = [
-              today.toISOString().split('T')[0],
-              new Date(today.getTime() + 86400000).toISOString().split('T')[0],
-              new Date(today.getTime() + 86400000 * 2).toISOString().split('T')[0]
-          ];
+          const datesToCheck = [0, 1, 2].map(days => toLocalDateKey(addDays(today, days)));
           
           // Get all recipes planned for the next 3 days
           const upcomingPlans = plans.filter(p => datesToCheck.includes(p.date));

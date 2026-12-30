@@ -104,6 +104,7 @@ export const resolveImageUrl = (url?: string): string => {
 const STORAGE_KEY_TOKEN = 'family_auth_token';
 const STORAGE_KEY_SESSIONS = 'family_sessions';
 const STORAGE_KEY_DEVICE_ID = 'device_id';
+const STORAGE_KEY_SHARE_KEY = 'share_key';
 const STORAGE_KEY_FAMILY_ID = 'current_family_id';
 const STORAGE_KEY_FAMILY_NAME = 'current_family_name';
 
@@ -349,9 +350,8 @@ export const apiCall = async (endpoint: string, method: string = 'GET', body?: a
             const error: any = new Error(err.error || res.statusText);
             error.status = res.status;
             error.code = err.code;
-            error.familyName = err.familyName;
             // A sign-in only ends on this device when the person logs out. When the server stops
-            // accepting it (for example after a password change), it's marked so the app can ask to sign in again.
+            // accepting it (for example when the family was deleted), it's marked so the app can ask to sign in again.
             if (res.status === 401 && token && !endpoint.startsWith('/auth/')) markSessionExpired(token);
             throw error;
         }
@@ -773,12 +773,20 @@ export const getRecipe = async (id: string): Promise<Recipe | undefined> => {
     return r;
 };
 
+// Shows the server that a link made without signing in came from this device, so sharing again updates it
+const getShareKey = (): string => {
+    const saved = safeGetItem(STORAGE_KEY_SHARE_KEY);
+    if (saved) return saved;
+    const key = crypto.randomUUID();
+    safeSetItem(STORAGE_KEY_SHARE_KEY, key);
+    return key;
+};
+
 export const shareRecipe = async (recipeId: string): Promise<string> => {
-    if (!hasAuthToken()) throw new Error("Sign in to a family to share a link. Copy Text works without signing in.");
     // The server only needs the recipe itself when it's just on this device
     const recipe = await idb.getOne<Recipe>(STORE_RECIPES, recipeId);
     const customToken = recipe?.shareToFamily ? getFamilyToken(recipe.familyId) : undefined;
-    const res = await apiCall(`/recipes/${encodeURIComponent(recipeId)}/share`, 'POST', recipe, { customToken });
+    const res = await apiCall(`/recipes/${encodeURIComponent(recipeId)}/share`, 'POST', { ...recipe, shareKey: getShareKey() }, { customToken });
     return res.token;
 };
 
@@ -1103,12 +1111,12 @@ export interface FamilyLink {
 export const getFamilyLinkUrl = (link: Pick<FamilyLink, 'token' | 'type'>): string =>
     `${getShareOrigin()}/?${link.type === 'view' ? 'view_family' : 'temp_join'}=${link.token}`;
 
-export const generateFamilyLink = async (type: FamilyLink['type'], customToken?: string, adminPassword?: string): Promise<{ success: boolean; url?: string; error?: string; needsAdminPassword?: boolean }> => {
+export const generateFamilyLink = async (type: FamilyLink['type'], customToken?: string): Promise<{ success: boolean; url?: string; error?: string }> => {
     try {
-        const res = await apiCall('/family-links/generate', 'POST', { type, adminPassword }, { customToken });
+        const res = await apiCall('/family-links/generate', 'POST', { type }, { customToken });
         return { success: true, url: getFamilyLinkUrl({ token: res.token, type }) };
     } catch (e: any) {
-        return { success: false, error: e.message, needsAdminPassword: e.code === 'needs_admin_password' };
+        return { success: false, error: e.message };
     }
 };
 
@@ -1120,7 +1128,7 @@ export const cancelFamilyLink = async (token: string, customToken?: string): Pro
     await apiCall(`/family-links?token=${encodeURIComponent(token)}`, 'DELETE', undefined, { customToken });
 };
 
-export const useFamilyJoinLink = async (token: string): Promise<{ success: boolean; error?: string; needsPassword?: boolean; familyName?: string }> => {
+export const useFamilyJoinLink = async (token: string): Promise<{ success: boolean; error?: string }> => {
     try {
         const res = await apiCall('/family-links/join', 'POST', { token });
         if (res.token) {
@@ -1129,7 +1137,7 @@ export const useFamilyJoinLink = async (token: string): Promise<{ success: boole
         }
         return { success: false, error: 'Invalid response' };
     } catch (e: any) {
-        return { success: false, error: e.message, needsPassword: e.code === 'needs_password', familyName: e.familyName };
+        return { success: false, error: e.message };
     }
 };
 

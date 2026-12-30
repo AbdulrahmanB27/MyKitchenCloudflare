@@ -61,14 +61,47 @@ test('a deleted recipe says it is gone', async () => {
     assert.match(res.data.error, /deleted/);
 });
 
-test('sharing takes a sign-in, and a device-only recipe stays out of the family\'s recipes', async () => {
+test('a recipe can be shared and opened without signing in', async () => {
+    const server = await createServer();
+    const device = await createDevice(server);
+    const recipe = await device.db.upsertRecipe(sampleRecipe({ shareToFamily: false }));
+    const token = await device.db.shareRecipe(recipe.id);
+    const shared = await device.db.getSharedRecipe(recipe.id, token);
+    assert.equal(shared.name, 'Lentil Soup');
+    assert.equal(shared.shareKey, undefined, 'the device\'s key is not passed on');
+
+    // Sharing again shows the newest version, under the same link
+    await device.db.upsertRecipe({ ...recipe, name: 'Better Soup' });
+    assert.equal(await device.db.shareRecipe(recipe.id), token);
+    assert.equal((await device.db.getSharedRecipe(recipe.id, token)).name, 'Better Soup');
+
+    // Somebody who opened the link can't change what it shows
+    for (const shareKey of [undefined, 'another device']) {
+        const { data } = await share(server, undefined, { ...recipe, name: 'Prank', shareKey });
+        assert.notEqual(data.token, token);
+        assert.equal((await open(server, recipe.id, data.token)).data.name, 'Prank');
+    }
+    assert.equal((await device.db.getSharedRecipe(recipe.id, token)).name, 'Better Soup');
+    assert.equal((await device.db.getSharedRecipe(recipe.id)).name, 'Better Soup');
+    assert.equal(server.sql('SELECT COUNT(*) AS n FROM recipes')[0].n, 0, 'shared copies stay out of every family\'s recipes');
+});
+
+test('sharing without a sign-in leaves a family\'s recipe with the same ID alone', async () => {
+    const server = await createServer();
+    const a = await server.register('alpha');
+    const recipe = sampleRecipe({ name: 'Secret sauce' });
+    await save(server, a, recipe);
+    assert.equal((await server.call(`/api/recipes/${recipe.id}/share`, { method: 'POST' })).status, 404);
+    const { data: link } = await share(server, undefined, { ...recipe, name: 'Copycat' });
+    assert.equal((await open(server, recipe.id, link.token)).data.name, 'Copycat');
+    assert.equal((await server.call('/api/recipes', { token: a.token })).data[0].name, 'Secret sauce');
+});
+
+test('a device-only recipe stays out of the family\'s recipes when it is shared', async () => {
     const server = await createServer();
     const a = await server.register('alpha');
     const recipe = sampleRecipe({ shareToFamily: false });
-    assert.equal((await share(server, undefined, recipe)).status, 401);
-
     const device = await createDevice(server);
-    await assert.rejects(device.db.shareRecipe(recipe.id), /Sign in to a family/);
     await device.db.authenticate('alpha', a.password);
     await settle();
     await device.db.upsertRecipe({ ...recipe });
@@ -76,7 +109,6 @@ test('sharing takes a sign-in, and a device-only recipe stays out of the family\
     assert.equal((await device.db.getSharedRecipe(recipe.id, token)).name, 'Lentil Soup');
     assert.deepEqual((await server.call('/api/recipes', { token: a.token })).data, []);
 
-    // Sharing again shows the newest version, under the same link
     await device.db.upsertRecipe({ ...recipe, name: 'Better Soup' });
     assert.equal(await device.db.shareRecipe(recipe.id), token);
     assert.equal((await device.db.getSharedRecipe(recipe.id, token)).name, 'Better Soup');
@@ -98,7 +130,8 @@ test('a family cannot make a link to another family\'s recipe', async () => {
 test('a huge recipe is refused', async () => {
     const server = await createServer();
     const a = await server.register('alpha');
-    assert.equal((await share(server, a.token, sampleRecipe({ image: 'x'.repeat(1_100_000) }))).status, 413);
+    assert.equal((await share(server, a.token, sampleRecipe({ image: 'x'.repeat(1_950_000) }))).status, 413);
+    assert.equal((await share(server, undefined, sampleRecipe({ image: 'x'.repeat(1_500_000) }))).status, 200, 'a few photos kept inside the recipe fit');
 });
 
 const upload = (server, token, bytes, name, type) => {
@@ -142,7 +175,7 @@ test('only the host can end a vote, and votes are checked', async () => {
     const server = await createServer();
     const a = await server.register('alpha');
     const start = { method: 'POST', body: { restaurants: [{ id: 'r1', name: 'Noodles' }] } };
-    assert.equal((await server.call('/api/vote_sessions', start)).status, 401);
+    assert.equal((await server.call('/api/vote_sessions', start)).status, 200, 'starting one takes no sign-in');
     const { data: vote } = await server.call('/api/vote_sessions', { ...start, token: a.token });
     assert.match(vote.accessCode, /^[A-Z]{4}$/);
 

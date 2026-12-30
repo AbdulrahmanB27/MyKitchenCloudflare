@@ -5,32 +5,34 @@ import { createDevice, settle } from './helpers/app.mjs';
 
 const makeLink = (server, token, body) => server.call('/api/family-links/generate', { method: 'POST', token, body });
 const join = (server, token) => server.call('/api/family-links/join', { method: 'POST', body: { token } });
-const member = async (server, family) => (await server.call('/api/auth/login', { method: 'POST', body: { familyName: family.name, password: family.password } })).data.token;
 
-test('a permanent link names the family but still needs its password', async () => {
+test('a permanent link joins without a password, until it is cancelled', async () => {
     const server = await createServer();
     const a = await server.register('alpha');
     const { data: link } = await makeLink(server, a.token, { type: 'permanent' });
-    const joined = await join(server, link.token);
-    assert.equal(joined.status, 403);
-    assert.equal(joined.data.code, 'needs_password');
-    assert.equal(joined.data.familyName, 'alpha');
-    assert.equal(joined.data.token, undefined);
+    // One made by an older version of the app
+    server.exec("INSERT INTO family_links (token, family_id, type, created_at, expires_at) VALUES ('older-link', ?, 'permanent', 1, ?)", a.familyId, Date.now() * 3);
 
-    const device = await createDevice(server);
-    const res = await device.db.useFamilyJoinLink(link.token);
-    assert.deepEqual([res.success, res.needsPassword, res.familyName], [false, true, 'alpha']);
-    assert.deepEqual(device.db.getSavedSessions(), []);
+    for (const token of [link.token, 'older-link']) {
+        const device = await createDevice(server);
+        assert.deepEqual(await device.db.useFamilyJoinLink(token), { success: true });
+        await settle();
+        assert.equal(device.db.getSavedSessions()[0].name, 'alpha');
+        assert.equal(device.session(a.familyId).isAdmin, undefined);
+    }
+
+    assert.equal((await server.call('/api/family-links', { token: a.token })).data.length, 2);
+    await server.call(`/api/family-links?token=${link.token}`, { method: 'DELETE', token: a.token });
+    assert.equal((await join(server, link.token)).status, 404);
 });
 
-test('only an admin can make a permanent link', async () => {
+test('making a permanent link takes no extra password', async () => {
     const server = await createServer();
     const a = await server.register('alpha');
-    const phone = await member(server, a);
-    assert.equal((await makeLink(server, phone, { type: 'permanent' })).data.code, 'needs_admin_password');
-    assert.equal((await makeLink(server, phone, { type: 'permanent', adminPassword: a.password })).status, 403);
-    assert.equal((await makeLink(server, phone, { type: 'permanent', adminPassword: a.adminPassword })).status, 200);
-    assert.equal((await makeLink(server, phone, { type: 'temporary' })).status, 200);
+    // Signed in before the server kept track of admins
+    server.exec('UPDATE device_tokens SET is_admin = 0 WHERE token = ?', a.token);
+    assert.equal((await makeLink(server, a.token, { type: 'permanent' })).status, 200);
+    assert.equal((await makeLink(server, undefined, { type: 'permanent' })).status, 401);
 });
 
 test('a temporary link still joins without a password, until it is cancelled or a day passes', async () => {

@@ -389,8 +389,7 @@ async function handleAdmin(request: Request, env: Env, ctx: ExecutionContext) {
             if (newFamilyPassword) {
                 changes.push(
                     env.DB.prepare("UPDATE families SET password_hash = ? WHERE id = ?").bind(await hashPassword(newFamilyPassword, family.salt), session.familyId),
-                    // A new family password signs out every other device and cancels invite and view links
-                    env.DB.prepare("DELETE FROM device_tokens WHERE family_id = ? AND token != ?").bind(session.familyId, session.token),
+                    // Devices that are signed in stay signed in. Only invite and view links are cancelled.
                     env.DB.prepare("DELETE FROM family_links WHERE family_id = ?").bind(session.familyId)
                 );
             }
@@ -684,12 +683,12 @@ async function handleVoteSessions(request: Request, env: Env) {
 
     if (request.method === 'POST') {
         const login = await getSession(request, env);
-        if (!login) return errorResponse("Sign in to a family to start a vote", 401);
+        if (!login && await tooManyTries(request, env, 'vote')) return tooManyTriesResponse();
 
         const body = await readJson(request);
         const restaurants = Array.isArray(body.restaurants) ? body.restaurants : [];
         const data = JSON.stringify(restaurants);
-        if (data.length > MAX_SHARED_LENGTH) return errorResponse("Too many places for one vote", 413);
+        if (isTooBigToStore(data)) return errorResponse("Too many places for one vote", 413);
 
         let code = generateVoteCode();
         while (await getOpenVoteSession(env, 'access_code', code)) code = generateVoteCode();
@@ -918,7 +917,8 @@ async function handleImages(request: Request, env: Env) {
 }
 
 // 8. Share (Public / Token based)
-const MAX_SHARED_LENGTH = 1_000_000; // characters
+// D1 stores up to 2,000,000 bytes in a row
+const isTooBigToStore = (data: string) => new TextEncoder().encode(data).length > 1_900_000;
 
 // What someone outside the family gets to see: the recipe, without the family's own details
 function toPublicRecipe(recipe: any) {
@@ -1000,33 +1000,37 @@ async function handleRecipeShare(request: Request, env: Env) {
         if (request.method !== 'POST') return errorResponse("Method Not Allowed", 405);
 
         const session = await getSession(request, env);
-        if (!session) return errorResponse("Sign in to a family to share a link. Copy Text works without signing in.", 401);
+        if (!session && await tooManyTries(request, env, 'share')) return tooManyTriesResponse();
 
         const now = Date.now();
-        const owned = await env.DB.prepare(
+        const owned = session && await env.DB.prepare(
             "SELECT id FROM recipes WHERE id = ? AND name != 'Deleted' AND share_to_family = 1 AND (family_id = ? OR (family_id IS NULL AND tenant_id = ?))"
         ).bind(recipeId, session.familyId, session.familyId).first();
 
+        const { shareKey, ...recipe } = await readJson(request);
+        // Without a sign-in, the link belongs to the device that made it. The device sends its own random key, so
+        // it can update what it shared, and somebody who only has the link can't.
+        const owner = session ? session.familyId : `device:${await hashPassword(isText(shareKey) ? shareKey : generateToken(), 'share')}`;
+
         if (!owned) {
             // A recipe that's only on this device: keep a copy for the link, apart from the family's recipes
-            const recipe = await readJson(request);
             if (recipe.id !== recipeId) return errorResponse("Recipe not found", 404);
             const data = JSON.stringify(toPublicRecipe(recipe));
-            if (data.length > MAX_SHARED_LENGTH) return errorResponse("This recipe is too big to share as a link. Try Copy Text instead.", 413);
+            if (isTooBigToStore(data)) return errorResponse("This recipe is too big to share as a link. Try Copy Text instead.", 413);
             await env.DB.prepare(
                 "INSERT INTO shared_recipes (id, family_id, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id, family_id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at"
-            ).bind(recipeId, session.familyId, data, now, now).run();
+            ).bind(recipeId, owner, data, now, now).run();
         }
 
         const existing = await env.DB.prepare(
             "SELECT token FROM recipe_share_links WHERE recipe_id = ? AND family_id = ? AND revoked_at IS NULL"
-        ).bind(recipeId, session.familyId).first();
+        ).bind(recipeId, owner).first();
         if (existing) return jsonResponse({ token: existing.token, recipeId });
 
         const token = generateToken();
         await env.DB.prepare(
             "INSERT INTO recipe_share_links (token, family_id, recipe_id, created_at) VALUES (?, ?, ?, ?)"
-        ).bind(token, session.familyId, recipeId, now).run();
+        ).bind(token, owner, recipeId, now).run();
 
         return jsonResponse({ token, recipeId });
     } catch (e: any) {
@@ -1067,15 +1071,6 @@ async function handleFamilyLinks(request: Request, env: Env) {
         const type = body.type; // 'temporary', 'view', or 'permanent'
         if (type !== 'temporary' && type !== 'view' && type !== 'permanent') return errorResponse("Invalid type", 400);
 
-        // Only an admin can make a link that never ends
-        if (type === 'permanent' && !session.isAdmin) {
-            if (!isText(body.adminPassword, 1000)) return jsonResponse({ error: "Enter the admin password to make a permanent link", code: "needs_admin_password" }, 403);
-            if (await tooManyTries(request, env, 'admin')) return tooManyTriesResponse();
-            const family = await env.DB.prepare("SELECT salt, admin_password_hash FROM families WHERE id = ?").bind(session.familyId).first();
-            const { matched } = await checkPassword(body.adminPassword, family?.salt, { admin_password_hash: family?.admin_password_hash ?? null });
-            if (!matched) return jsonResponse({ error: "Invalid Admin Password", code: "needs_admin_password" }, 403);
-        }
-
         const token = generateToken();
         const now = Date.now();
         let expiresAt = now + 365 * 24 * 60 * 60 * 1000; // default 1 year for view
@@ -1105,11 +1100,6 @@ async function handleFamilyLinks(request: Request, env: Env) {
 
         const family = await env.DB.prepare("SELECT id, name FROM families WHERE id = ?").bind(link.family_id).first();
         if (!family) return errorResponse("Family not found", 404);
-
-        // A permanent link only says which family it's for. Joining still takes the family password.
-        if (link.type === 'permanent') {
-            return jsonResponse({ error: `Enter the family password to join ${family.name}`, code: "needs_password", familyName: family.name }, 403);
-        }
 
         // Issue token
         const deviceToken = await issueDeviceToken(env, family.id, false);

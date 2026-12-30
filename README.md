@@ -49,7 +49,7 @@ A few decisions behind it:
 
 - **The device comes first.** Every change is saved in IndexedDB, then sent. If sending fails, it waits in a queue.
 - **The server checks who owns what.** A family can only change or delete its own recipes, places and photos, and the check is part of the SQL statement itself.
-- **Passwords** are stored with PBKDF2 and a salt per family. The device only keeps a sign-in token. Changing the password signs other devices out and cancels invite links.
+- **Passwords** are stored with PBKDF2 and a salt per family. The device only keeps a sign-in token, and stays signed in when the password changes. Changing it cancels invite links.
 - **The Worker makes its own tables** and adds missing columns on the first request, without touching what's there.
 
 ## Run it on your computer

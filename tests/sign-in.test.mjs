@@ -69,15 +69,15 @@ test('devices that are signed in stay signed in after the update', async () => {
     assert.deepEqual((await server.call('/api/auth/session', { token: 'old-device' })).data, { familyId: family.id, name: 'Old Family', isAdmin: false });
 });
 
-test('a new family password signs out other devices and cancels links', async () => {
+test('a new family password keeps devices signed in and cancels links', async () => {
     const server = await createServer();
     const a = await server.register('alpha');
     const phone = (await login(server, 'alpha', a.password)).data.token;
     const { data: link } = await server.call('/api/family-links/generate', { method: 'POST', token: a.token, body: { type: 'temporary' } });
 
     assert.equal((await admin(server, a.token, { action: 'update_passwords', adminPassword: a.adminPassword, newFamilyPassword: 'brand new' })).status, 200);
-    assert.equal((await server.call('/api/recipes', { token: phone })).status, 401);
-    assert.equal((await server.call('/api/recipes', { token: a.token })).status, 200, 'the device that made the change stays signed in');
+    assert.equal((await server.call('/api/recipes', { token: phone })).status, 200);
+    assert.equal((await server.call('/api/recipes', { token: a.token })).status, 200);
     assert.equal((await server.call('/api/family-links/join', { method: 'POST', body: { token: link.token } })).status, 404);
     assert.equal((await login(server, 'alpha', a.password)).status, 401);
     assert.equal((await login(server, 'alpha', 'brand new')).status, 200);
@@ -131,21 +131,21 @@ test('a password saved by an older version is deleted, and used once if the sign
     assert.equal((await device.db.getAllRecipes()).length, 1);
 });
 
-test('after a password change the app keeps the recipes and asks to sign in again', async () => {
+test('when a sign-in ends on the server, the app keeps the recipes and asks to sign in again', async () => {
     const server = await createServer();
     const a = await server.register('alpha');
     const device = await createDevice(server);
     await device.db.authenticate('alpha', a.password);
     await settle();
     const saved = await device.db.upsertRecipe(sampleRecipe());
-    await admin(server, a.token, { action: 'update_passwords', adminPassword: a.adminPassword, newFamilyPassword: 'brand new' });
+    server.exec('DELETE FROM device_tokens WHERE token = ?', device.session(a.familyId).token);
 
     await device.db.syncDown();
     assert.deepEqual(device.db.getExpiredSessions().map((s) => s.name), ['alpha']);
     assert.equal((await device.db.getAllRecipes()).length, 1);
     await device.db.upsertRecipe({ ...saved, name: 'Edited while signed out' });
 
-    await device.db.authenticate('alpha', 'brand new');
+    await device.db.authenticate('alpha', a.password);
     await settle();
     assert.deepEqual(device.db.getExpiredSessions(), []);
     assert.equal((await server.call('/api/recipes', { token: a.token })).data[0].name, 'Edited while signed out');

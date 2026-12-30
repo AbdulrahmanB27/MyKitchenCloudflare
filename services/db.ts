@@ -28,99 +28,43 @@ export const isCapacitorActive = (): boolean => {
     return isCap;
 };
 
-// Custom Backend Server URL configuration
-export const getCustomServerUrl = (): string => {
+// True only inside the installed Android/iOS app. isCapacitorActive() above can't tell, because
+// @capacitor/core also sets window.Capacitor in a normal browser.
+export const isNativeApp = (): boolean => {
     try {
-        if (typeof window !== 'undefined' && window.localStorage) {
-            const saved = window.localStorage.getItem('backend_server_url');
-            if (saved && saved.trim()) {
-                return saved.trim().replace(/\/+$/, '');
-            }
-        }
+        if (Capacitor.isNativePlatform()) return true;
     } catch (e) {}
-    return '';
+    return typeof window !== 'undefined' && !!window.location && ['capacitor:', 'app:', 'file:'].includes(window.location.protocol);
 };
 
-export const setCustomServerUrl = (url: string): void => {
-    try {
-        if (typeof window !== 'undefined' && window.localStorage) {
-            const clean = url ? url.trim().replace(/\/+$/, '') : '';
-            if (clean) {
-                window.localStorage.setItem('backend_server_url', clean);
-            } else {
-                window.localStorage.removeItem('backend_server_url');
-            }
-            window.dispatchEvent(new CustomEvent('server-url-changed', { detail: clean }));
-        }
-    } catch (e) {}
-};
+// Older versions let a link set the server address and saved it. The address now only comes from
+// the app itself, so a link can't send a family's password somewhere else.
+try {
+    window.localStorage.removeItem('backend_server_url');
+} catch (e) {}
 
-// Returns the live backend URL base dynamically for standard requests
-export const getApiBase = (): string => {
-    // 1. Explicitly saved backend URL from user / invite link / settings
-    const custom = getCustomServerUrl();
-    if (custom) {
-        return `${custom}/api`;
-    }
-
-    // 2. Build-time environment variable (e.g. VITE_API_BASE_URL)
+// The server's address for the installed app and for copies of the site hosted elsewhere
+const getConfiguredServer = (): string => {
     const envUrl = (import.meta as any).env?.VITE_API_BASE_URL;
-    if (envUrl && typeof envUrl === 'string' && envUrl.trim()) {
-        return `${envUrl.trim().replace(/\/+$/, '')}/api`;
-    }
-
-    // 3. Config default backend URL (configured in config.ts)
-    if (config.defaultBackendUrl && config.defaultBackendUrl.trim()) {
-        return `${config.defaultBackendUrl.trim().replace(/\/+$/, '')}/api`;
-    }
-
-    // 4. Standard relative /api for web browser
-    return '/api';
+    const url = (typeof envUrl === 'string' && envUrl.trim()) || config.defaultBackendUrl || '';
+    return url.trim().replace(/\/+$/, '');
 };
 
-// Test connectivity to the database server
-export const checkServerHealth = async (customUrl?: string): Promise<{ ok: boolean; message: string; db?: boolean }> => {
-    let base = customUrl ? customUrl.trim().replace(/\/+$/, '') : '';
-    if (!base) {
-        const custom = getCustomServerUrl();
-        const envUrl = (import.meta as any).env?.VITE_API_BASE_URL;
-        if (custom) {
-            base = custom;
-        } else if (envUrl && typeof envUrl === 'string' && envUrl.trim()) {
-            base = envUrl.trim().replace(/\/+$/, '');
-        } else if (config.defaultBackendUrl && config.defaultBackendUrl.trim()) {
-            base = config.defaultBackendUrl.trim().replace(/\/+$/, '');
-        } else if (!isCapacitorActive() && typeof window !== 'undefined' && window.location) {
-            base = window.location.origin;
-        }
+// Returns the backend URL base for standard requests
+export const getApiBase = (): string => {
+    const server = getConfiguredServer();
+    if (!isNativeApp() && typeof window !== 'undefined' && window.location) {
+        // A local copy uses the local server and its own database, never the live one
+        const isLocal = ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname);
+        if (isLocal || !server || window.location.origin === server) return '/api';
     }
+    return `${server}/api`;
+};
 
-    if (!base || (isCapacitorActive() && base === '/api')) {
-        return { ok: false, message: 'No backend database server address configured.' };
-    }
-
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 8000);
-    try {
-        let res = await fetch(`${base}/api/health`, { signal: controller.signal });
-        if (!res.ok && res.status === 404) {
-            // Fallback for deployed workers where /api/health has not yet been deployed
-            res = await fetch(`${base}/api/recipes`, { signal: controller.signal });
-        }
-        clearTimeout(timeoutId);
-        if (res.ok || res.status === 401) {
-            const data = await res.json().catch(() => ({}));
-            return { ok: true, message: 'Database server connected and responsive', db: data.db ?? true };
-        } else {
-            return { ok: false, message: `Server returned HTTP ${res.status}: ${res.statusText}` };
-        }
-    } catch (e: any) {
-        clearTimeout(timeoutId);
-        if (e.name === 'AbortError') {
-            return { ok: false, message: 'Connection timed out (8s). Check server URL or network.' };
-        }
-        return { ok: false, message: `Cannot connect: ${e.message || 'Network error'}` };
-    }
+// The address to put in links that other people open
+export const getShareOrigin = (): string => {
+    const base = getApiBase();
+    return base.startsWith('http') ? base.replace(/\/api$/, '') : window.location.origin;
 };
 
 // Function to resolve relative URL or relative image URL (like /api/images?key=...) to an absolute URL
@@ -135,35 +79,16 @@ export const resolveImageUrl = (url?: string): string => {
     // Blob URLs (current session)
     if (trimmed.startsWith('blob:')) return trimmed;
 
-    // Backend Image key or endpoint resolution: rewrite any legacy or localhost host to current active host
+    // Backend image key or endpoint: rewrite any older host to the current server
+    const serverOrigin = getApiBase().replace(/\/api$/, '');
     if (trimmed.includes('/api/images')) {
         const match = trimmed.match(/\/api\/images(?:\?[^#\s]*)?/);
-        if (match) {
-            const pathWithQuery = match[0];
-            const base = getApiBase(); // e.g. "https://workers.dev/api" or "/api"
-            if (base.startsWith('http://') || base.startsWith('https://')) {
-                const serverOrigin = base.replace(/\/api\/?$/, '');
-                return `${serverOrigin}${pathWithQuery}`;
-            }
-            if (!isCapacitorActive() && typeof window !== 'undefined' && window.location) {
-                return `${window.location.origin}${pathWithQuery}`;
-            }
-            return pathWithQuery;
-        }
+        if (match) return `${serverOrigin}${match[0]}`;
     }
 
     // Direct image hash key (e.g. "a1b2c3d4...jpg")
     if (/^[a-f0-9]{32,64}\.[a-z0-9]+$/i.test(trimmed)) {
-        const pathWithQuery = `/api/images?key=${trimmed}`;
-        const base = getApiBase();
-        if (base.startsWith('http://') || base.startsWith('https://')) {
-            const serverOrigin = base.replace(/\/api\/?$/, '');
-            return `${serverOrigin}${pathWithQuery}`;
-        }
-        if (!isCapacitorActive() && typeof window !== 'undefined' && window.location) {
-            return `${window.location.origin}${pathWithQuery}`;
-        }
-        return pathWithQuery;
+        return `${serverOrigin}/api/images?key=${trimmed}`;
     }
 
     // Upgrade insecure http:// on https pages (avoids browser Mixed Content blocking)
@@ -177,21 +102,8 @@ export const resolveImageUrl = (url?: string): string => {
     }
 
     // Standard relative URL
-    let host = '';
-    const custom = getCustomServerUrl();
-    if (custom) {
-        host = custom;
-    } else {
-        const envUrl = (import.meta as any).env?.VITE_API_BASE_URL;
-        if (envUrl && typeof envUrl === 'string' && envUrl.trim()) {
-            host = envUrl.trim().replace(/\/+$/, '');
-        } else if (!isCapacitorActive() && typeof window !== 'undefined' && window.location) {
-            host = window.location.origin;
-        }
-    }
-    host = host.replace(/\/+$/, '');
     const cleanPath = trimmed.startsWith('/') ? trimmed : '/' + trimmed;
-    return host ? `${host}${cleanPath}` : cleanPath;
+    return isNativeApp() ? `${serverOrigin}${cleanPath}` : cleanPath;
 };
 
 const STORAGE_KEY_TOKEN = 'family_auth_token';
@@ -419,11 +331,6 @@ export const apiCall = async (endpoint: string, method: string = 'GET', body?: a
     const timeoutId = setTimeout(() => controller.abort(), 15000); // 15s timeout to prevent stuck loading
 
     const apiBase = getApiBase();
-    if (isCapacitorActive() && (apiBase === '/api')) {
-        const err: any = new Error("No backend database server configured. Please connect via an invite link.");
-        err.isConfigError = true;
-        throw err;
-    }
 
     try {
         const res = await fetch(`${apiBase}${endpoint}`, {
@@ -514,11 +421,8 @@ export const apiCall = async (endpoint: string, method: string = 'GET', body?: a
         if (e.name === 'AbortError') {
              throw new Error("Request timed out (server unreachable)");
         }
-        if (e.message && (e.message.includes('Failed to fetch') || e.message.includes('NetworkError'))) {
-            const configured = getCustomServerUrl();
-            if (isCapacitorActive() || configured) {
-                throw new Error(`Unable to connect to database server (${configured || 'unconfigured'}). Please check your network and server URL in Settings.`);
-            }
+        if (e.message && (e.message.includes('Failed to fetch') || e.message.includes('NetworkError') || e.message.includes('Load failed'))) {
+            throw new Error("Can't reach the server. Check your internet connection and try again.");
         }
         throw e;
     }
@@ -864,21 +768,6 @@ export const getSharedRecipe = async (recipeId: string, token: string): Promise<
     }
 };
 
-export const publishRecipe = async (recipe: Recipe) => {
-    // This uploads the recipe to the public endpoint without requiring family auth.
-    // It makes the recipe accessible via ID but does not add it to family sync lists.
-    const res = await fetch(`${getApiBase()}/share`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(recipe)
-    });
-    
-    if (!res.ok) {
-        const err = await res.json().catch(() => ({ error: 'Unknown error' }));
-        throw new Error(err.error || res.statusText);
-    }
-};
-
 export const normalizeRecipeImages = (recipe: Recipe): Recipe => {
     const cleaned = { ...recipe };
     if (cleaned.image && typeof cleaned.image === 'string') {
@@ -1219,13 +1108,6 @@ export const isCurrentFamilyAdmin = (): boolean => {
     if (!familyId || familyId === 'private') return true; // private is always admin
     const session = getSavedSessions().find(s => s.id === familyId);
     return !!session?.isAdmin;
-};
-
-export const getCurrentFamilyPassword = (): string | undefined => {
-    const familyId = getCurrentFamilyId();
-    if (!familyId) return undefined;
-    const session = getSavedSessions().find(s => s.id === familyId);
-    return session?.password;
 };
 
 export const switchFamily = (familyId: string) => {

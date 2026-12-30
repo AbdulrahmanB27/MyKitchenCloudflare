@@ -75,30 +75,16 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
         return () => document.removeEventListener('mousedown', handleClickOutside);
     }, []);
 
-    function parsePotentialInvite(input: string): { token: string; origin?: string; type?: 'join' | 'view' } | null {
+    // Reads only the code out of an invite. The server's address never comes from what someone pastes.
+    function parsePotentialInvite(input: string): { token: string; type: 'join' | 'view' | 'name' } | null {
         const trimmed = input.trim();
         if (!trimmed) return null;
         
-        if (trimmed.includes('temp_join=') || trimmed.includes('join_family=') || trimmed.includes('view_family=')) {
-            try {
-                let urlString = trimmed;
-                if (!trimmed.startsWith('http') && !trimmed.startsWith('//')) {
-                    urlString = 'https://' + trimmed;
-                }
-                const urlObj = new URL(urlString);
-                const token = urlObj.searchParams.get('temp_join') || urlObj.searchParams.get('join_family') || urlObj.searchParams.get('view_family');
-                const type = urlObj.searchParams.get('view_family') ? 'view' : 'join';
-                const origin = (!urlObj.origin.includes('localhost') && !urlObj.origin.includes('127.0.0.1')) ? urlObj.origin : undefined;
-                if (token) {
-                    return { token, origin, type };
-                }
-            } catch (e) {
-                const match = trimmed.match(/(?:temp_join|join_family|view_family)=([^&]+)/);
-                if (match && match[1]) {
-                    const type = trimmed.includes('view_family=') ? 'view' : 'join';
-                    return { token: match[1], type };
-                }
-            }
+        const match = trimmed.match(/(temp_join|join_family|view_family)=([^&#\s]+)/);
+        if (match) {
+            let token = match[2].replace(/\+/g, ' ');
+            try { token = decodeURIComponent(token); } catch { /* keep it as pasted */ }
+            return { token, type: match[1] === 'view_family' ? 'view' : match[1] === 'join_family' ? 'name' : 'join' };
         } else if (/^[a-zA-Z0-9_-]{16,64}$/.test(trimmed)) {
             // Direct token code
             return { token: trimmed, type: 'join' };
@@ -120,8 +106,12 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
             const parsed = parsePotentialInvite(trimmed);
             const token = parsed?.token || trimmed;
 
-            if (parsed?.origin && !parsed.origin.includes('localhost')) {
-                db.setCustomServerUrl(parsed.origin);
+            // A link that only carries the family's name opens the password screen for it
+            if (parsed?.type === 'name') {
+                setLoading(false);
+                setFamilyName(token);
+                setMode('login');
+                return;
             }
 
             if (parsed?.type === 'view') {
@@ -163,10 +153,12 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
             setLoading(true);
             setError('');
             try {
-                if (inviteInfo.origin && inviteInfo.origin.startsWith('http') && !inviteInfo.origin.includes('localhost')) {
-                    db.setCustomServerUrl(inviteInfo.origin);
+                if (inviteInfo.type === 'name') {
+                    setLoading(false);
+                    setFamilyName(inviteInfo.token);
+                    return;
                 }
-                
+
                 if (inviteInfo.type === 'view') {
                     const data = await db.fetchPublicFamily(inviteInfo.token);
                     setLoading(false);
@@ -256,17 +248,7 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
         setLoading(false);
         if (res.success) {
             const queryParam = type === 'view' ? 'view_family' : 'temp_join';
-            let baseOrigin = window.location.origin;
-            if (db.isCapacitorActive() || baseOrigin.includes('localhost')) {
-                const custom = db.getCustomServerUrl();
-                const envUrl = (import.meta as any).env?.VITE_API_BASE_URL;
-                if (custom && !custom.includes('localhost')) {
-                    baseOrigin = custom;
-                } else if (envUrl && !envUrl.includes('localhost') && !envUrl.includes('ais-pre-')) {
-                    baseOrigin = envUrl.trim().replace(/\/+$/, '');
-                }
-            }
-            const link = `${baseOrigin}/?${queryParam}=${res.token}`;
+            const link = `${db.getShareOrigin()}/?${queryParam}=${res.token}`;
             copyToClipboard(link);
         } else {
             setError(res.error || `Failed to generate ${type} link`);
@@ -762,18 +744,12 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
                                     required
                                     rows={3}
                                     value={inviteCodeInput}
-                                    onChange={e => {
-                                        setInviteCodeInput(e.target.value);
-                                        const parsed = parsePotentialInvite(e.target.value);
-                                        if (parsed?.origin) {
-                                            db.setCustomServerUrl(parsed.origin);
-                                        }
-                                    }}
+                                    onChange={e => setInviteCodeInput(e.target.value)}
                                     className="w-full p-3 rounded-xl bg-bg-subtle dark:bg-white/5 border border-border-thin dark:border-border-dark focus:ring-2 focus:ring-forest-green dark:focus:ring-accent-herb outline-none text-text-main dark:text-white placeholder:text-gray-400 transition-all font-mono text-xs"
                                     placeholder="Paste full invite link or 32-character code (e.g. https://mykitchen.workers.dev/?temp_join=...)"
                                 />
                                 <p className="text-[11px] text-text-secondary mt-1.5">
-                                    Invite links automatically configure the database server and connect your family kitchen immediately.
+                                    An invite link connects you to the family's kitchen.
                                 </p>
                             </div>
 

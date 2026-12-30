@@ -261,8 +261,7 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
 
   async function getShareLinkUrl() {
     const token = await db.shareRecipe(recipe.id);
-    const baseUrl = window.location.href.split('?')[0];
-    return `${baseUrl}?recipeId=${recipe.id}&share=${token}`;
+    return `${db.getShareOrigin()}/?recipeId=${encodeURIComponent(recipe.id)}&share=${token}`;
   };
 
   async function handleLinkAction(action: 'copy' | 'share') {

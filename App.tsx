@@ -643,11 +643,6 @@ const App: React.FC = () => {
     const sharedIdParam = params.get('shared_recipe') || params.get('recipeId');
     const shareTokenParam = params.get('share');
     
-    const backendServerParam = params.get('backend_url') || params.get('server');
-    if (backendServerParam && !backendServerParam.includes('localhost')) {
-        db.setCustomServerUrl(backendServerParam);
-    }
-
     const joinFamilyNameParam = params.get('join_family');
     const tempJoinToken = params.get('temp_join');
     const viewFamilyToken = params.get('view_family');

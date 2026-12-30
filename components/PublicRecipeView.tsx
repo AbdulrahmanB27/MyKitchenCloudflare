@@ -45,9 +45,9 @@ const PublicRecipeView: React.FC<PublicRecipeViewProps> = ({ recipeId, shareToke
             try {
                 let url = '';
                 if (shareToken) {
-                    url = `/api/share/recipe?recipeId=${recipeId}&token=${shareToken}`;
+                    url = `${db.getApiBase()}/share/recipe?recipeId=${encodeURIComponent(recipeId)}&token=${encodeURIComponent(shareToken)}`;
                 } else {
-                    url = `/api/share?id=${recipeId}`; 
+                    url = `${db.getApiBase()}/share?id=${encodeURIComponent(recipeId)}`;
                 }
 
                 const res = await fetch(url);
@@ -124,11 +124,8 @@ const PublicRecipeView: React.FC<PublicRecipeViewProps> = ({ recipeId, shareToke
     }, [recipe]);
 
     const getShareUrl = () => {
-        const baseUrl = window.location.origin + window.location.pathname;
-        if (shareToken) {
-            return `${baseUrl}?recipeId=${recipeId}&share=${shareToken}`;
-        }
-        return `${baseUrl}?recipeId=${recipeId}`;
+        const link = `${db.getShareOrigin()}/?recipeId=${encodeURIComponent(recipeId)}`;
+        return shareToken ? `${link}&share=${encodeURIComponent(shareToken)}` : link;
     };
 
     const getRecipeText = () => {

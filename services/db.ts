@@ -361,6 +361,7 @@ export const apiCall = async (endpoint: string, method: string = 'GET', body?: a
             const error: any = new Error(err.error || res.statusText);
             error.status = res.status;
             error.code = err.code;
+            error.familyName = err.familyName;
             // A sign-in only ends on this device when the person logs out. When the server stops
             // accepting it (for example after a password change), it's marked so the app can ask to sign in again.
             if (res.status === 401 && token && !endpoint.startsWith('/auth/')) markSessionExpired(token);
@@ -1064,16 +1065,34 @@ export const registerFamily = async (familyName: string, password: string, admin
     }
 };
 
-export const generateFamilyLink = async (type: 'temporary' | 'view' | 'permanent', customToken?: string): Promise<{ success: boolean; token?: string; error?: string }> => {
+export interface FamilyLink {
+    token: string;
+    type: 'temporary' | 'view' | 'permanent';
+    createdAt: number;
+    expiresAt: number | null;
+}
+
+export const getFamilyLinkUrl = (link: Pick<FamilyLink, 'token' | 'type'>): string =>
+    `${getShareOrigin()}/?${link.type === 'view' ? 'view_family' : 'temp_join'}=${link.token}`;
+
+export const generateFamilyLink = async (type: FamilyLink['type'], customToken?: string, adminPassword?: string): Promise<{ success: boolean; url?: string; error?: string; needsAdminPassword?: boolean }> => {
     try {
-        const res = await apiCall('/family-links/generate', 'POST', { type }, { customToken });
-        return { success: true, token: res.token };
+        const res = await apiCall('/family-links/generate', 'POST', { type, adminPassword }, { customToken });
+        return { success: true, url: getFamilyLinkUrl({ token: res.token, type }) };
     } catch (e: any) {
-        return { success: false, error: e.message };
+        return { success: false, error: e.message, needsAdminPassword: e.code === 'needs_admin_password' };
     }
 };
 
-export const useFamilyJoinLink = async (token: string): Promise<{ success: boolean; error?: string }> => {
+export const listFamilyLinks = async (customToken?: string): Promise<FamilyLink[]> => {
+    return apiCall('/family-links', 'GET', undefined, { customToken });
+};
+
+export const cancelFamilyLink = async (token: string, customToken?: string): Promise<void> => {
+    await apiCall(`/family-links?token=${encodeURIComponent(token)}`, 'DELETE', undefined, { customToken });
+};
+
+export const useFamilyJoinLink = async (token: string): Promise<{ success: boolean; error?: string; needsPassword?: boolean; familyName?: string }> => {
     try {
         const res = await apiCall('/family-links/join', 'POST', { token });
         if (res.token) {
@@ -1082,7 +1101,7 @@ export const useFamilyJoinLink = async (token: string): Promise<{ success: boole
         }
         return { success: false, error: 'Invalid response' };
     } catch (e: any) {
-        return { success: false, error: e.message };
+        return { success: false, error: e.message, needsPassword: e.code === 'needs_password', familyName: e.familyName };
     }
 };
 

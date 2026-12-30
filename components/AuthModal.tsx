@@ -132,6 +132,10 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
                 if (showToast) showToast('Joined family kitchen successfully!', 'success');
                 onSuccess();
                 onClose();
+            } else if (res.needsPassword) {
+                setFamilyName(res.familyName || '');
+                setPassword('');
+                setMode('login');
             } else {
                 setError(res.error || 'Failed to join family. Please check the code.');
             }
@@ -177,6 +181,9 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
                     if (showToast) showToast('Joined family successfully!', 'success');
                     onSuccess();
                     onClose();
+                } else if (res.needsPassword) {
+                    setFamilyName(res.familyName || '');
+                    setPassword('');
                 } else {
                     setError(res.error || 'Failed to join family link');
                 }
@@ -236,26 +243,71 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
     };
 
     // Links State
+    const [familyLinks, setFamilyLinks] = useState<db.FamilyLink[] | null>(null);
+    const [linkAdminPassword, setLinkAdminPassword] = useState<string | null>(null); // null: not asking for it
 
+    async function loadFamilyLinks(sessionToken: string) {
+        try {
+            setFamilyLinks(await db.listFamilyLinks(sessionToken));
+        } catch (e) {
+            setFamilyLinks(null);
+        }
+    }
 
-    async function handleGenerateLink(type: 'temporary' | 'view' | 'permanent') {
+    const shareSessionToken = quickShareFamily?.token;
+    useEffect(() => {
+        setFamilyLinks(null);
+        setLinkAdminPassword(null);
+        if (shareSessionToken) loadFamilyLinks(shareSessionToken);
+    }, [shareSessionToken]);
+
+    async function handleGenerateLink(type: db.FamilyLink['type'], adminPasswordForLink?: string) {
         const targetSession = getDrawerSession();
         if (!targetSession) return;
 
         setLoading(true);
-        const res = await db.generateFamilyLink(type, targetSession.token);
+        setError('');
+        const res = await db.generateFamilyLink(type, targetSession.token, adminPasswordForLink);
         setLoading(false);
-        if (res.success) {
-            const queryParam = type === 'view' ? 'view_family' : 'temp_join';
-            const link = `${db.getShareOrigin()}/?${queryParam}=${res.token}`;
-            copyToClipboard(link);
+        if (res.success && res.url) {
+            setLinkAdminPassword(null);
+            copyToClipboard(res.url);
+            loadFamilyLinks(targetSession.token);
         } else {
-            setError(res.error || `Failed to generate ${type} link`);
+            if (res.needsAdminPassword) setLinkAdminPassword(prev => prev ?? '');
+            // The first ask isn't an error, so it only shows the password box
+            if (!res.needsAdminPassword || adminPasswordForLink) setError(res.error || `Failed to generate ${type} link`);
         }
     };
 
-    function copyToClipboard(text: string) {
-        navigator.clipboard.writeText(text);
+    async function handleCancelLink(link: db.FamilyLink) {
+        const targetSession = getDrawerSession();
+        if (!targetSession) return;
+        try {
+            await db.cancelFamilyLink(link.token, targetSession.token);
+            setFamilyLinks(links => links?.filter(l => l.token !== link.token) ?? null);
+            showToast?.('Link cancelled. It no longer works.');
+        } catch (e: any) {
+            setError(e.message || 'Could not cancel the link');
+        }
+    }
+
+    const LINK_NAMES: Record<db.FamilyLink['type'], string> = { permanent: 'Permanent link', temporary: 'Temporary link', view: 'Read-only link' };
+    const describeLink = (link: db.FamilyLink) => {
+        const made = new Date(link.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+        if (!link.expiresAt) return `Made ${made}. Needs the family password.`;
+        const ends = new Date(link.expiresAt).toLocaleString(undefined, link.type === 'temporary' ? { weekday: 'short', hour: 'numeric', minute: '2-digit' } : { month: 'short', day: 'numeric', year: 'numeric' });
+        return `Made ${made}. Works until ${ends}.`;
+    };
+
+    async function copyToClipboard(text: string) {
+        try {
+            await navigator.clipboard.writeText(text);
+        } catch (e) {
+            // Some phones only allow copying straight from a tap
+            showToast?.('Your link is ready. Tap Copy next to it below.');
+            return;
+        }
         if (showToast) {
             showToast('Link copied to clipboard!');
         } else if (showAlert) {
@@ -484,6 +536,16 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
                                                             <div className="font-bold text-xs text-text-main dark:text-white">Permanent Link</div>
                                                             <div className="text-[10px] text-text-secondary">Requires family password to join.</div>
                                                         </button>
+                                                        {linkAdminPassword !== null && (
+                                                            <form className="flex gap-2 mt-1" onSubmit={e => { e.preventDefault(); handleGenerateLink('permanent', linkAdminPassword); }}>
+                                                                <input
+                                                                    autoFocus required type="password" aria-label="Admin password" placeholder="Admin password"
+                                                                    value={linkAdminPassword} onChange={e => setLinkAdminPassword(e.target.value)}
+                                                                    className="flex-1 min-w-0 p-2 text-sm rounded-lg bg-white dark:bg-card-dark border border-border-thin dark:border-border-dark outline-none focus:border-forest-green dark:focus:border-accent-herb text-text-main dark:text-white"
+                                                                />
+                                                                <button type="submit" disabled={loading} className="px-3 rounded-lg bg-forest-green dark:bg-accent-herb text-white dark:text-black text-xs font-bold">Make link</button>
+                                                            </form>
+                                                        )}
                                                     </div>
                                                 )}
                                                 <div className="flex flex-col gap-1">
@@ -505,6 +567,23 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
                                                     </button>
                                                 </div>
                                             </div>
+                                            {familyLinks && familyLinks.length > 0 && (
+                                                <div>
+                                                    <h5 className="text-xs font-bold text-text-main dark:text-white mb-2">Links that work now</h5>
+                                                    <ul className="space-y-2">
+                                                        {familyLinks.map(link => (
+                                                            <li key={link.token} className="flex items-center gap-2 p-2 pl-3 rounded-lg bg-white dark:bg-white/5 border border-border-thin dark:border-border-dark">
+                                                                <div className="flex-1 min-w-0">
+                                                                    <div className="font-bold text-xs text-text-main dark:text-white">{LINK_NAMES[link.type]}</div>
+                                                                    <div className="text-[11px] text-text-secondary">{describeLink(link)}</div>
+                                                                </div>
+                                                                <button type="button" onClick={() => copyToClipboard(db.getFamilyLinkUrl(link))} className="px-2 py-2 text-xs font-bold text-forest-green dark:text-accent-herb">Copy</button>
+                                                                <button type="button" onClick={() => handleCancelLink(link)} className="px-2 py-2 text-xs font-bold text-red-600 dark:text-red-400">Cancel</button>
+                                                            </li>
+                                                        ))}
+                                                    </ul>
+                                                </div>
+                                            )}
                                         </motion.div>
                                     )}
 
@@ -723,6 +802,9 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
 
                     {(mode === 'login' || mode === 'register') && (
                         <form onSubmit={mode === 'login' ? handleLogin : handleRegister} className="space-y-4">
+                            {mode === 'login' && familyName && !password && (
+                                <p className="text-sm text-text-secondary dark:text-text-secondary-dark">Enter the family password to open <strong className="text-text-main dark:text-white">{familyName}</strong>.</p>
+                            )}
                             <div>
                                 <label className="block text-xs font-bold text-text-secondary uppercase mb-1">Family Name</label>
                                 <input required type="text" value={familyName} onChange={e => setFamilyName(e.target.value)} className="w-full p-3 rounded-xl bg-bg-subtle dark:bg-white/5 border border-border-thin dark:border-border-dark focus:ring-2 focus:ring-forest-green dark:focus:ring-accent-herb outline-none text-text-main dark:text-white placeholder:text-gray-400 transition-all" placeholder="The Smiths" />

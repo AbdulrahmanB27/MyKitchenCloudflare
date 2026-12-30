@@ -661,6 +661,11 @@ const App: React.FC = () => {
             if (res.success) {
                 showToast("Joined family successfully!", "success");
                 window.location.replace(window.location.pathname); // Reload totally to reflect auth
+            } else if (res.needsPassword) {
+                setAuthModalFamilyName(res.familyName || '');
+                setAuthModalView('login');
+                setShowAuthModal(true);
+                window.history.replaceState({}, '', window.location.pathname);
             } else {
                 showToast(res.error || "Failed to join", "error");
                 window.history.replaceState({}, '', window.location.pathname);

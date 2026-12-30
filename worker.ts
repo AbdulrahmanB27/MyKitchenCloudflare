@@ -347,6 +347,8 @@ async function handleAdmin(request: Request, env: Env, ctx: ExecutionContext) {
             await env.DB.batch([
                 env.DB.prepare("DELETE FROM families WHERE id = ?").bind(session.familyId),
                 env.DB.prepare("DELETE FROM device_tokens WHERE family_id = ?").bind(session.familyId),
+                env.DB.prepare("DELETE FROM family_links WHERE family_id = ?").bind(session.familyId),
+                env.DB.prepare("DELETE FROM recipe_share_links WHERE family_id = ?").bind(session.familyId),
                 env.DB.prepare("DELETE FROM recipes WHERE family_id = ?").bind(session.familyId),
                 // No shopping list table to delete from
                 env.DB.prepare("DELETE FROM meal_plans WHERE family_id = ?").bind(session.familyId),
@@ -1048,14 +1050,41 @@ async function handleFamilyLinks(request: Request, env: Env) {
     await ensureSchema(env);
     const url = new URL(request.url);
 
+    // GET /api/family-links: links that still work. DELETE /api/family-links?token=...: cancel one.
+    if (url.pathname === "/api/family-links" && (request.method === "GET" || request.method === "DELETE")) {
+        const session = await getSession(request, env);
+        if (!session) return errorResponse("Unauthorized", 401);
+
+        if (request.method === "DELETE") {
+            const token = url.searchParams.get("token");
+            if (!token) return errorResponse("Missing token", 400);
+            await env.DB.prepare("DELETE FROM family_links WHERE token = ? AND family_id = ?").bind(token, session.familyId).run();
+            return jsonResponse({ success: true });
+        }
+
+        const { results } = await env.DB.prepare(
+            "SELECT token, type, created_at, expires_at FROM family_links WHERE family_id = ? AND expires_at > ? ORDER BY created_at DESC"
+        ).bind(session.familyId, Date.now()).all();
+        return jsonResponse(results.map((l: any) => ({ token: l.token, type: l.type, createdAt: l.created_at, expiresAt: l.type === 'permanent' ? null : l.expires_at })));
+    }
+
     // POST /api/family-links/generate (Auth required)
     if (request.method === "POST" && url.pathname === "/api/family-links/generate") {
         const session = await getSession(request, env);
         if (!session) return errorResponse("Unauthorized", 401);
 
-        const body: any = await request.json();
+        const body = await readJson(request);
         const type = body.type; // 'temporary', 'view', or 'permanent'
         if (type !== 'temporary' && type !== 'view' && type !== 'permanent') return errorResponse("Invalid type", 400);
+
+        // Only an admin can make a link that never ends
+        if (type === 'permanent' && !session.isAdmin) {
+            if (!isText(body.adminPassword, 1000)) return jsonResponse({ error: "Enter the admin password to make a permanent link", code: "needs_admin_password" }, 403);
+            if (await tooManyTries(request, env, 'admin')) return tooManyTriesResponse();
+            const family = await env.DB.prepare("SELECT salt, admin_password_hash FROM families WHERE id = ?").bind(session.familyId).first();
+            const { matched } = await checkPassword(body.adminPassword, family?.salt, { admin_password_hash: family?.admin_password_hash ?? null });
+            if (!matched) return jsonResponse({ error: "Invalid Admin Password", code: "needs_admin_password" }, 403);
+        }
 
         const token = generateToken();
         const now = Date.now();
@@ -1063,32 +1092,39 @@ async function handleFamilyLinks(request: Request, env: Env) {
         if (type === 'temporary') expiresAt = now + 24 * 60 * 60 * 1000;
         if (type === 'permanent') expiresAt = now + 100 * 365 * 24 * 60 * 60 * 1000; // effectively never
 
-        await env.DB.prepare(
-            "INSERT INTO family_links (token, family_id, type, created_at, expires_at) VALUES (?, ?, ?, ?, ?)"
-        ).bind(token, session.familyId, type, now, expiresAt).run();
+        await env.DB.batch([
+            env.DB.prepare("DELETE FROM family_links WHERE family_id = ? AND expires_at < ?").bind(session.familyId, now),
+            env.DB.prepare(
+                "INSERT INTO family_links (token, family_id, type, created_at, expires_at) VALUES (?, ?, ?, ?, ?)"
+            ).bind(token, session.familyId, type, now, expiresAt)
+        ]);
 
-        return new Response(JSON.stringify({ success: true, token, type, expiresAt }), { headers: corsHeaders });
+        return jsonResponse({ success: true, token, type, expiresAt });
     }
 
     // POST /api/family-links/join
     if (request.method === "POST" && url.pathname === "/api/family-links/join") {
-        const body: any = await request.json();
-        const token = body.token;
-        if (!token) return errorResponse("Missing token", 400);
+        const { token } = await readJson(request);
+        if (!isText(token)) return errorResponse("Missing token", 400);
         if (await tooManyTries(request, env, 'join')) return tooManyTriesResponse();
 
         const link = await env.DB.prepare("SELECT * FROM family_links WHERE token = ?").bind(token).first();
-        if (!link) return errorResponse("Invalid link", 404);
-        if (link.expires_at < Date.now()) return errorResponse("Link expired", 403);
+        if (!link) return errorResponse("This invite link was cancelled or isn't valid. Ask the family for a new one.", 404);
+        if (link.expires_at < Date.now()) return errorResponse("This invite link has expired. Ask the family for a new one.", 403);
         if (link.type !== 'temporary' && link.type !== 'permanent') return errorResponse("Invalid link type", 400);
 
         const family = await env.DB.prepare("SELECT id, name FROM families WHERE id = ?").bind(link.family_id).first();
         if (!family) return errorResponse("Family not found", 404);
 
+        // A permanent link only says which family it's for. Joining still takes the family password.
+        if (link.type === 'permanent') {
+            return jsonResponse({ error: `Enter the family password to join ${family.name}`, code: "needs_password", familyName: family.name }, 403);
+        }
+
         // Issue token
         const deviceToken = await issueDeviceToken(env, family.id, false);
 
-        return new Response(JSON.stringify({ success: true, token: deviceToken, familyId: family.id, name: family.name }), { headers: corsHeaders });
+        return jsonResponse({ success: true, token: deviceToken, familyId: family.id, name: family.name });
     }
 
     // GET /api/family-links/view/:token
@@ -1104,14 +1140,13 @@ async function handleFamilyLinks(request: Request, env: Env) {
         const family = await env.DB.prepare("SELECT id, name FROM families WHERE id = ?").bind(link.family_id).first();
         if (!family) return errorResponse("Family not found", 404);
 
-        const query = "SELECT data FROM recipes WHERE is_archived = 0 AND share_to_family = 1 AND (family_id = ? OR tenant_id = ? OR data LIKE ?)";
-        const params: any[] = [family.id, family.id, `%"${family.id}"%`];
-
-        const { results } = await env.DB.prepare(query).bind(...params).all();
+        const { results } = await env.DB.prepare(
+            "SELECT data FROM recipes WHERE is_archived = 0 AND share_to_family = 1 AND name != 'Deleted' AND (family_id = ? OR (family_id IS NULL AND tenant_id = ?))"
+        ).bind(family.id, family.id).all();
         
         const recipes = results.map((row: any) => JSON.parse(row.data));
         
-        return new Response(JSON.stringify({ familyName: family.name, recipes }), { headers: corsHeaders });
+        return jsonResponse({ familyName: family.name, recipes });
     }
 
     return errorResponse("Not Found", 404);

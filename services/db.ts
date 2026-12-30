@@ -1267,9 +1267,10 @@ export const upsertRestaurant = async (r: Restaurant, options?: { localOnly?: bo
 };
 
 export const deleteRestaurant = async (id: string) => {
+    const place = await idb.getOne<Restaurant>(STORE_RESTAURANTS, id);
     await deleteReviewsForTarget(id);
     await idb.remove(STORE_RESTAURANTS, id);
-    if (hasAuthToken()) {
+    if (hasAuthToken() && place?.familyId !== 'private') {
         try {
             await apiCall(`/restaurants?id=${id}`, 'DELETE');
         } catch (e) {

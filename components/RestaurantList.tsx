@@ -10,6 +10,7 @@ import SortMenu from './SortMenu';
 import { v4 as uuidv4 } from 'uuid';
 import { sanitize, isNotEmpty, isValidUrl } from '../utils/validation';
 import { prepareImage } from '../utils/image';
+import { DAYS, DEFAULT_SCHEDULE, formatOpenHours, parseOpenHours, Schedule, toggleDay } from '../utils/openHours';
 
 interface RestaurantListProps {
     onOpenMenu: () => void;
@@ -30,16 +31,6 @@ const parseTime = (timeStr: string) => {
     if (parts.length < 2) return { time: '12:00', period: 'PM' };
     return { time: parts[0], period: parts[1] as 'AM' | 'PM' };
 };
-
-const DAYS = [
-    { id: 'Su', label: 'S', full: 'Sun' },
-    { id: 'Mo', label: 'M', full: 'Mon' },
-    { id: 'Tu', label: 'T', full: 'Tue' },
-    { id: 'We', label: 'W', full: 'Wed' },
-    { id: 'Th', label: 'T', full: 'Thu' },
-    { id: 'Fr', label: 'F', full: 'Fri' },
-    { id: 'Sa', label: 'S', full: 'Sat' },
-];
 
 interface SwipeableCardProps { 
     restaurant: Restaurant;
@@ -251,54 +242,56 @@ const RestaurantList: React.FC<RestaurantListProps> = ({ onOpenMenu, showToast, 
     const [restaurantToDelete, setRestaurantToDelete] = useState<Restaurant | null>(null);
 
     // Schedule State for Form
-    const [schedDays, setSchedDays] = useState<Set<string>>(new Set(['Mo','Tu','We','Th','Fr']));
-    const [schedStart, setSchedStart] = useState('11:00 AM');
-    const [schedEnd, setSchedEnd] = useState('9:00 PM');
+    const [schedule, setSchedule] = useState<Schedule>(DEFAULT_SCHEDULE);
     const [isStartPeriodOpen, setIsStartPeriodOpen] = useState(false);
     const [isEndPeriodOpen, setIsEndPeriodOpen] = useState(false);
 
+    // The saved hours only change when someone changes them here
+    const changeSchedule = (edits: Partial<Schedule>) => {
+        const next = { ...schedule, ...edits };
+        setSchedule(next);
+        setFormData(prev => ({ ...prev, openHours: formatOpenHours(next) }));
+    };
+    const setSchedStart = (start: string) => start !== schedule.start && changeSchedule({ start });
+    const setSchedEnd = (end: string) => end !== schedule.end && changeSchedule({ end });
+
     // Draft Management
-    const saveRestaurantDraft = () => {
-        if (!isFormOpen) return;
-        const draft = {
-            formData,
-            schedDays: Array.from(schedDays),
-            schedStart,
-            schedEnd,
-            targetFamilyId,
-            editingId
-        };
-        db.safeSetItem(editingId ? `mykitchen_restaurant_draft_${editingId}` : 'mykitchen_restaurant_draft_new', JSON.stringify(draft));
-    };
+    const openedForm = useRef(''); // The form as it was opened, to tell whether there's anything to keep
+    const describeForm = (form: Partial<Restaurant>, family: string) => JSON.stringify([form, family]);
+    const draftKey = (id: string | null) => id ? `mykitchen_restaurant_draft_${id}` : 'mykitchen_restaurant_draft_new';
 
-    const clearRestaurantDraft = (id: string | null) => {
-        db.safeRemoveItem(id ? `mykitchen_restaurant_draft_${id}` : 'mykitchen_restaurant_draft_new');
-    };
+    const clearRestaurantDraft = (id: string | null) => db.safeRemoveItem(draftKey(id));
 
-    const restoreRestaurantDraft = (id: string | null) => {
-        const draftStr = db.safeGetItem(id ? `mykitchen_restaurant_draft_${id}` : 'mykitchen_restaurant_draft_new');
-        if (draftStr) {
-            try {
-                const draft = JSON.parse(draftStr);
-                setFormData(draft.formData);
-                setSchedDays(new Set(draft.schedDays));
-                setSchedStart(draft.schedStart);
-                setSchedEnd(draft.schedEnd);
-                setTargetFamilyId(draft.targetFamilyId);
-                return true;
-            } catch (e) {
-                console.error("Failed to restore restaurant draft", e);
-            }
+    // Brings back changes that weren't saved, unless the place changed in the meantime
+    const restoreRestaurantDraft = (r: Restaurant | null) => {
+        const id = r ? r.id : null;
+        try {
+            const draft = JSON.parse(db.safeGetItem(draftKey(id)) || 'null');
+            if (!draft) return;
+            const isUsable = r ? draft.basedOn === r.updatedAt : draft.basedOn === 0 || !!draft.formData?.name;
+            if (!isUsable) return clearRestaurantDraft(id);
+            setFormData(draft.formData);
+            setSchedule(parseOpenHours(draft.formData.openHours) || { ...DEFAULT_SCHEDULE, days: [] });
+            setTargetFamilyId(draft.targetFamilyId);
+            showToast?.("Your unsaved changes are back. Cancel throws them away.");
+        } catch (e) {
+            console.error("Failed to restore restaurant draft", e);
         }
-        return false;
     };
 
     useEffect(() => {
+        if (!isFormOpen || describeForm(formData, targetFamilyId) === openedForm.current) return;
         const timeout = setTimeout(() => {
-            saveRestaurantDraft();
+            const basedOn = editingId ? formData.updatedAt : 0;
+            db.safeSetItem(draftKey(editingId), JSON.stringify({ formData, targetFamilyId, editingId, basedOn }));
         }, 1000);
         return () => clearTimeout(timeout);
-    }, [formData, schedDays, schedStart, schedEnd, targetFamilyId, isFormOpen]);
+    }, [formData, targetFamilyId, isFormOpen]);
+
+    const cancelForm = () => {
+        clearRestaurantDraft(editingId);
+        setIsFormOpen(false);
+    };
 
     const handleTimeChange = (value: string, currentFullTime: string, setter: (val: string) => void) => {
         // Only allow numbers and one colon
@@ -439,23 +432,6 @@ const RestaurantList: React.FC<RestaurantListProps> = ({ onOpenMenu, showToast, 
         sessionCodeRef.current = activeSession?.accessCode || null;
     }, [activeSession]);
 
-    useEffect(() => {
-        if (!isFormOpen) return;
-        let dayStr = '';
-        if (schedDays.size === 7) dayStr = 'Daily';
-        else if (schedDays.size === 5 && !schedDays.has('Sa') && !schedDays.has('Su')) dayStr = 'Weekdays';
-        else if (schedDays.size === 2 && schedDays.has('Sa') && schedDays.has('Su')) dayStr = 'Weekends';
-        else {
-            const ordered = DAYS.filter(d => schedDays.has(d.id)).map(d => d.full);
-            dayStr = ordered.join(', ');
-        }
-        if (schedDays.size === 0) {
-            setFormData(prev => ({ ...prev, openHours: '' }));
-        } else {
-            setFormData(prev => ({ ...prev, openHours: `${dayStr} ${schedStart} - ${schedEnd}` }));
-        }
-    }, [schedDays, schedStart, schedEnd, isFormOpen]);
-
     const loadData = async () => {
         const data = await db.getRestaurants();
         setRestaurants(data);
@@ -479,26 +455,16 @@ const RestaurantList: React.FC<RestaurantListProps> = ({ onOpenMenu, showToast, 
     };
 
     const openForm = (r?: Restaurant) => {
-        if (r) {
-            setFormData(r);
-            setEditingId(r.id);
-            if (r.familyId && availableSessions.some(s => s.id === r.familyId)) {
-                setTargetFamilyId(r.familyId);
-            } else {
-                setTargetFamilyId('private');
-            }
-            restoreRestaurantDraft(r.id);
-        } else {
-            setFormData({ stars: 0, price: '$$', cuisineTags: [], isApproved: false });
-            setEditingId(null);
-            setSchedDays(new Set(['Mo','Tu','We','Th','Fr']));
-            setSchedStart('11:00 AM');
-            setSchedEnd('9:00 PM');
-            if (pinnedFamilyId) setTargetFamilyId(pinnedFamilyId);
-            else if (currentFamilyId) setTargetFamilyId(currentFamilyId);
-            else setTargetFamilyId('private');
-            restoreRestaurantDraft(null);
-        }
+        const form: Partial<Restaurant> = r || { stars: 0, price: '$$', cuisineTags: [], isApproved: false, openHours: formatOpenHours(DEFAULT_SCHEDULE) };
+        const family = r
+            ? (availableSessions.some(s => s.id === r.familyId) ? r.familyId : 'private')
+            : pinnedFamilyId || currentFamilyId || 'private';
+        openedForm.current = describeForm(form, family);
+        setFormData(form);
+        setTargetFamilyId(family);
+        setEditingId(r ? r.id : null);
+        setSchedule(parseOpenHours(form.openHours) || { ...DEFAULT_SCHEDULE, days: [] });
+        restoreRestaurantDraft(r || null);
         setIsFormOpen(true);
     };
 
@@ -506,7 +472,19 @@ const RestaurantList: React.FC<RestaurantListProps> = ({ onOpenMenu, showToast, 
         const r = restaurants.find(r => r.id === id);
         if (!r) return;
 
-        if (r.familyId && r.familyId !== 'global' && !db.hasAuthToken()) { 
+        // A place that's only on this device needs no sign-in
+        if (!r.familyId || r.familyId === 'private' || r.familyId === 'global') {
+            const deletePlace = async () => {
+                await db.deleteRestaurant(r.id);
+                await loadData();
+                cancelForm();
+            };
+            if (showConfirm) showConfirm('Delete Place', `Delete "${r.name}" from this device?`, deletePlace);
+            else await deletePlace();
+            return;
+        }
+
+        if (!db.hasAuthToken()) { 
             setShowAuth(true); 
             return; 
         }
@@ -633,12 +611,6 @@ const RestaurantList: React.FC<RestaurantListProps> = ({ onOpenMenu, showToast, 
         } finally {
             setIsUploading(false);
         }
-    };
-
-    const toggleSchedDay = (id: string) => {
-        const next = new Set(schedDays);
-        if (next.has(id)) next.delete(id); else next.add(id);
-        setSchedDays(next);
     };
 
     const refreshSession = async () => {
@@ -1391,13 +1363,16 @@ const RestaurantList: React.FC<RestaurantListProps> = ({ onOpenMenu, showToast, 
                                     {/* Schedule Card */}
                                     <div className="bg-white dark:bg-card-dark p-5 rounded-2xl shadow-sm border border-border-thin dark:border-border-dark">
                                         <label className="block text-xs font-bold text-text-secondary uppercase tracking-wider mb-3">Operating Hours</label>
+                                        {!!formData.openHours && schedule.days.length === 0 && (
+                                            <p className="mb-3 text-sm text-text-main dark:text-white">{formData.openHours}</p>
+                                        )}
                                         <div className="flex items-center justify-between gap-1 mb-4">
                                             {DAYS.map(day => (
                                                 <button 
                                                     key={day.id}
                                                     type="button" 
-                                                    onClick={() => toggleSchedDay(day.id)}
-                                                    className={`size-7 sm:size-9 shrink-0 rounded-full text-[10px] sm:text-xs font-bold transition-all flex items-center justify-center border ${schedDays.has(day.id) ? 'bg-forest-green dark:bg-accent-herb text-white dark:text-black border-forest-green dark:border-accent-herb shadow-md shadow-forest-green/30 dark:shadow-accent-herb/30' : 'bg-bg-subtle dark:bg-white/5 border-border-thin dark:border-border-dark text-gray-400 hover:border-forest-green/50 dark:hover:border-accent-herb/50'}`}
+                                                    onClick={() => changeSchedule({ days: toggleDay(schedule.days, day.id) })}
+                                                    className={`size-7 sm:size-9 shrink-0 rounded-full text-[10px] sm:text-xs font-bold transition-all flex items-center justify-center border ${schedule.days.includes(day.id) ? 'bg-forest-green dark:bg-accent-herb text-white dark:text-black border-forest-green dark:border-accent-herb shadow-md shadow-forest-green/30 dark:shadow-accent-herb/30' : 'bg-bg-subtle dark:bg-white/5 border-border-thin dark:border-border-dark text-gray-400 hover:border-forest-green/50 dark:hover:border-accent-herb/50'}`}
                                                 >
                                                     {day.label}
                                                 </button>
@@ -1408,9 +1383,9 @@ const RestaurantList: React.FC<RestaurantListProps> = ({ onOpenMenu, showToast, 
                                                 <Clock size={14} className="text-text-secondary ml-2 shrink-0" />
                                                 <input 
                                                     type="text"
-                                                    value={parseTime(schedStart).time} 
-                                                    onChange={e => handleTimeChange(e.target.value, schedStart, setSchedStart)}
-                                                    onBlur={() => validateAndFormatTime(schedStart, setSchedStart)}
+                                                    value={parseTime(schedule.start).time} 
+                                                    onChange={e => handleTimeChange(e.target.value, schedule.start, setSchedStart)}
+                                                    onBlur={() => validateAndFormatTime(schedule.start, setSchedStart)}
                                                     className="bg-transparent border-none text-sm font-bold text-text-main dark:text-white font-sans focus:ring-0 py-1 pl-1 w-full"
                                                     placeholder="11:00"
                                                 />
@@ -1421,7 +1396,7 @@ const RestaurantList: React.FC<RestaurantListProps> = ({ onOpenMenu, showToast, 
                                                         onClick={() => setIsStartPeriodOpen(!isStartPeriodOpen)}
                                                         className="flex items-center gap-1 px-2 py-1 text-xs font-bold text-forest-green dark:text-accent-herb hover:bg-bg-subtle dark:hover:bg-white/5 rounded transition-colors"
                                                     >
-                                                        {parseTime(schedStart).period}
+                                                        {parseTime(schedule.start).period}
                                                         <ChevronDown size={12} className={`transition-transform ${isStartPeriodOpen ? 'rotate-180' : ''}`} />
                                                     </button>
                                                     {isStartPeriodOpen && (
@@ -1430,8 +1405,8 @@ const RestaurantList: React.FC<RestaurantListProps> = ({ onOpenMenu, showToast, 
                                                                 <button
                                                                     key={p}
                                                                     type="button"
-                                                                    onClick={() => { setSchedStart(`${parseTime(schedStart).time} ${p}`); setIsStartPeriodOpen(false); }}
-                                                                    className={`w-full text-left px-3 py-2 text-xs font-bold transition-colors hover:bg-bg-subtle dark:hover:bg-white/5 ${parseTime(schedStart).period === p ? 'text-forest-green dark:text-accent-herb bg-forest-green/5' : 'text-text-main dark:text-gray-300'}`}
+                                                                    onClick={() => { setSchedStart(`${parseTime(schedule.start).time} ${p}`); setIsStartPeriodOpen(false); }}
+                                                                    className={`w-full text-left px-3 py-2 text-xs font-bold transition-colors hover:bg-bg-subtle dark:hover:bg-white/5 ${parseTime(schedule.start).period === p ? 'text-forest-green dark:text-accent-herb bg-forest-green/5' : 'text-text-main dark:text-gray-300'}`}
                                                                 >
                                                                     {p}
                                                                 </button>
@@ -1447,9 +1422,9 @@ const RestaurantList: React.FC<RestaurantListProps> = ({ onOpenMenu, showToast, 
                                                 <Clock size={14} className="text-text-secondary ml-2 shrink-0" />
                                                 <input 
                                                     type="text"
-                                                    value={parseTime(schedEnd).time} 
-                                                    onChange={e => handleTimeChange(e.target.value, schedEnd, setSchedEnd)}
-                                                    onBlur={() => validateAndFormatTime(schedEnd, setSchedEnd)}
+                                                    value={parseTime(schedule.end).time} 
+                                                    onChange={e => handleTimeChange(e.target.value, schedule.end, setSchedEnd)}
+                                                    onBlur={() => validateAndFormatTime(schedule.end, setSchedEnd)}
                                                     className="bg-transparent border-none text-sm font-bold text-text-main dark:text-white font-sans focus:ring-0 py-1 pl-1 w-full"
                                                     placeholder="9:00"
                                                 />
@@ -1460,7 +1435,7 @@ const RestaurantList: React.FC<RestaurantListProps> = ({ onOpenMenu, showToast, 
                                                         onClick={() => setIsEndPeriodOpen(!isEndPeriodOpen)}
                                                         className="flex items-center gap-1 px-2 py-1 text-xs font-bold text-text-secondary hover:bg-bg-subtle dark:hover:bg-white/5 rounded transition-colors"
                                                     >
-                                                        {parseTime(schedEnd).period}
+                                                        {parseTime(schedule.end).period}
                                                         <ChevronDown size={12} className={`transition-transform ${isEndPeriodOpen ? 'rotate-180' : ''}`} />
                                                     </button>
                                                     {isEndPeriodOpen && (
@@ -1469,8 +1444,8 @@ const RestaurantList: React.FC<RestaurantListProps> = ({ onOpenMenu, showToast, 
                                                                 <button
                                                                     key={p}
                                                                     type="button"
-                                                                    onClick={() => { setSchedEnd(`${parseTime(schedEnd).time} ${p}`); setIsEndPeriodOpen(false); }}
-                                                                    className={`w-full text-left px-3 py-2 text-xs font-bold transition-colors hover:bg-bg-subtle dark:hover:bg-white/5 ${parseTime(schedEnd).period === p ? 'text-text-main dark:text-white bg-bg-subtle dark:bg-white/5' : 'text-text-secondary dark:text-gray-400'}`}
+                                                                    onClick={() => { setSchedEnd(`${parseTime(schedule.end).time} ${p}`); setIsEndPeriodOpen(false); }}
+                                                                    className={`w-full text-left px-3 py-2 text-xs font-bold transition-colors hover:bg-bg-subtle dark:hover:bg-white/5 ${parseTime(schedule.end).period === p ? 'text-text-main dark:text-white bg-bg-subtle dark:bg-white/5' : 'text-text-secondary dark:text-gray-400'}`}
                                                                 >
                                                                     {p}
                                                                 </button>
@@ -1607,7 +1582,7 @@ const RestaurantList: React.FC<RestaurantListProps> = ({ onOpenMenu, showToast, 
                                 )}
                             </div>
                             <div className="flex gap-3 w-full sm:w-auto">
-                                <button type="button" onClick={() => setIsFormOpen(false)} className="flex-1 sm:flex-none px-6 py-3 rounded-xl text-sm font-bold text-text-secondary hover:bg-bg-subtle dark:hover:bg-white/5 transition-colors">
+                                <button type="button" onClick={cancelForm} className="flex-1 sm:flex-none px-6 py-3 rounded-xl text-sm font-bold text-text-secondary hover:bg-bg-subtle dark:hover:bg-white/5 transition-colors">
                                     Cancel
                                 </button>
                                 <button type="submit" className="flex-1 sm:flex-none px-8 py-3 rounded-xl text-sm font-bold bg-forest-green dark:bg-accent-herb text-white dark:text-black hover:bg-gray-800 dark:hover:bg-herb-hover shadow-lg shadow-forest-green/30 dark:shadow-accent-herb/30 transform hover:-translate-y-0.5 transition-all flex items-center justify-center gap-2">

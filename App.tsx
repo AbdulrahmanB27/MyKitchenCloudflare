@@ -570,12 +570,13 @@ const App: React.FC = () => {
                 db.getRestaurants(); 
             }
 
-            // Sync Process
-            if (navigator.onLine && db.hasAuthToken()) {
-                console.log("Starting background sync...");
+            // Sync in the background, so recipes on this device show right away
+            const startSync = async () => {
+                await db.upgradeSavedSessions();
                 await db.retrySync();
-                db.syncDown();
-            }
+                await db.syncDown();
+            };
+            if (navigator.onLine && db.hasAuthToken()) startSync().catch(err => console.warn("Background sync failed", err));
         } catch (e) {
             console.error("CRITICAL: Initialization failed", e);
         } finally {
@@ -757,6 +758,7 @@ const App: React.FC = () => {
 
   const currentFamilyId = useMemo(() => db.getCurrentFamilyId(), [authVersion]);
   const isUserLoggedIn = useMemo(() => db.isUserLoggedIn(), [authVersion]);
+  const expiredSession = useMemo(() => db.getExpiredSessions()[0], [authVersion]);
 
   const joinedFamilies = useMemo(() => {
     const sessions = db.getSavedSessions();
@@ -1348,6 +1350,21 @@ const App: React.FC = () => {
             />
         )}
         
+        {expiredSession && !activeRecipeId && (
+            <div role="status" className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-800/50 text-amber-900 dark:text-amber-200 text-sm">
+                <AlertCircle size={18} className="shrink-0" />
+                <p className="flex-1 min-w-[200px]">
+                    You were signed out of <strong>{expiredSession.name}</strong>. Your recipes are still on this device. Sign in again to keep them up to date.
+                </p>
+                <button
+                    onClick={() => { setAuthModalFamilyName(expiredSession.name); setAuthModalView('login'); setShowAuthModal(true); }}
+                    className="px-4 py-2 rounded-lg bg-amber-800 text-white dark:bg-amber-200 dark:text-amber-950 font-bold text-xs"
+                >
+                    Sign in
+                </button>
+            </div>
+        )}
+
         {activeRecipeId ? (
             <RecipeDetail 
                 recipeId={activeRecipeId}

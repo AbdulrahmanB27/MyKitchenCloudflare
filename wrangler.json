@@ -16,6 +16,16 @@
       "database_id": "2634e868-674e-42a6-acd4-f173c8a52a57"
     }
   ],
+  "ratelimits": [
+    {
+      "name": "LOGIN_LIMITER",
+      "namespace_id": "1001",
+      "simple": {
+        "limit": 10,
+        "period": 60
+      }
+    }
+  ],
   "r2_buckets": [
     {
       "binding": "IMAGES",

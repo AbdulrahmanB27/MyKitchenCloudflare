@@ -2,8 +2,8 @@
 interface Env {
   DB: any;
   IMAGES: any;
-  TURNSTILE_SECRET: string;
   ASSETS: any;
+  LOGIN_LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> };
   [key: string]: any; 
 }
 
@@ -78,6 +78,51 @@ async function hashPasswordPBKDF2(password: string, salt: string): Promise<strin
     return Array.from(new Uint8Array(exported)).map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
+// Passwords are stored as PBKDF2. Some families still have a quick SHA-256 hash from an older
+// version, which is checked first and replaced the next time that password is used.
+async function checkPassword(password: string, salt: string, hashes: Record<string, string | null>): Promise<{ matched: string | null, isOldFormat: boolean }> {
+    const find = (hash: string) => Object.keys(hashes).find(name => hashes[name] === hash) ?? null;
+
+    const oldFormat = find(await hashPassword(password, salt));
+    if (oldFormat) return { matched: oldFormat, isOldFormat: true };
+    return { matched: find(await hashPasswordPBKDF2(password, salt)), isOldFormat: false };
+}
+
+// Swaps a SHA-256 hash for PBKDF2. This runs after the answer is sent, and only replaces the exact
+// hash it was made from, so it can't slow down a sign-in or undo a password change.
+function upgradePasswordHash(env: Env, ctx: ExecutionContext, familyId: string, column: 'password_hash' | 'admin_password_hash', password: string, salt: string) {
+    ctx.waitUntil((async () => {
+        const [oldHash, newHash] = [await hashPassword(password, salt), await hashPasswordPBKDF2(password, salt)];
+        await env.DB.prepare(`UPDATE families SET ${column} = ? WHERE id = ? AND ${column} = ?`).bind(newHash, familyId, oldHash).run();
+    })().catch((e: any) => console.error("Password upgrade failed", e?.message || e)));
+}
+
+// Slows down password guessing. Cloudflare counts the tries (see "ratelimits" in wrangler.json).
+async function tooManyTries(request: Request, env: Env, purpose: string): Promise<boolean> {
+    if (!env.LOGIN_LIMITER) return false;
+    try {
+        const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+        const { success } = await env.LOGIN_LIMITER.limit({ key: `${purpose}:${ip}` });
+        return !success;
+    } catch (e) {
+        console.error("Rate limiter failed", e);
+        return false;
+    }
+}
+
+const tooManyTriesResponse = () => errorResponse("Too many tries. Wait a minute and try again.", 429);
+
+async function readJson(request: Request): Promise<any> {
+    try {
+        const body = await request.json();
+        return body && typeof body === 'object' ? body : {};
+    } catch (e) {
+        return {};
+    }
+}
+
+const isText = (value: unknown, maxLength = 200): value is string => typeof value === 'string' && value.length > 0 && value.length <= maxLength;
+
 function generateSalt(): string {
     return crypto.randomUUID();
 }
@@ -88,7 +133,7 @@ function generateToken(): string {
 
 // --- Auth Middleware ---
 
-async function getSession(request: Request, env: Env): Promise<{ familyId: string } | null> {
+async function getSession(request: Request, env: Env): Promise<{ familyId: string, token: string, isAdmin: boolean } | null> {
     const auth = request.headers.get('Authorization');
     if (!auth || !auth.startsWith('Bearer ')) return null;
     
@@ -96,11 +141,11 @@ async function getSession(request: Request, env: Env): Promise<{ familyId: strin
     
     // Check DB for token
     try {
-        const result = await env.DB.prepare("SELECT family_id FROM device_tokens WHERE token = ?").bind(token).first();
+        const result = await env.DB.prepare("SELECT * FROM device_tokens WHERE token = ?").bind(token).first();
         if (result) {
             // Asynchronously update last_used_at timestamp to keep session active
             env.DB.prepare("UPDATE device_tokens SET last_used_at = ? WHERE token = ?").bind(Date.now(), token).run().catch(() => {});
-            return { familyId: result.family_id };
+            return { familyId: result.family_id, token, isAdmin: result.is_admin === 1 };
         }
     } catch (e) {
         console.error("Session lookup failed", e);
@@ -108,7 +153,25 @@ async function getSession(request: Request, env: Env): Promise<{ familyId: strin
     return null;
 }
 
+// Signs a device in to a family
+async function issueDeviceToken(env: Env, familyId: string, isAdmin: boolean): Promise<string> {
+    const token = generateToken();
+    const now = Date.now();
+    await env.DB.prepare("INSERT INTO device_tokens (token, family_id, created_at, last_used_at) VALUES (?, ?, ?, ?)").bind(token, familyId, now, now).run();
+    if (isAdmin) {
+        try {
+            await env.DB.prepare("UPDATE device_tokens SET is_admin = 1 WHERE token = ?").bind(token).run();
+        } catch (e) {
+            // Signing in still works. The app asks for the admin password where it needs one.
+            console.error("Could not mark device as admin", e);
+        }
+    }
+    return token;
+}
+
 // --- Schema Initialization & Migration ---
+// Raise this number when a table or column is added below
+const SCHEMA_VERSION = 1;
 let schemaInitialized = false;
 async function ensureSchema(env: Env) {
     if (schemaInitialized) return;
@@ -118,8 +181,20 @@ async function ensureSchema(env: Env) {
             return;
         }
 
+        // The database remembers which version it's on, so a cold start usually needs one quick query
+        try {
+            const row = await env.DB.prepare("SELECT value FROM app_meta WHERE key = 'schema_version'").first();
+            if (row && Number(row.value) >= SCHEMA_VERSION) {
+                schemaInitialized = true;
+                return;
+            }
+        } catch (e) {
+            // No app_meta table yet: this database hasn't been through the steps below
+        }
+
         // 1. Create tables if they don't exist
         await env.DB.batch([
+            env.DB.prepare(`CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY, value TEXT)`),
             env.DB.prepare(`CREATE TABLE IF NOT EXISTS families (id TEXT PRIMARY KEY, name TEXT UNIQUE, password_hash TEXT, admin_password_hash TEXT, salt TEXT, created_at INTEGER)`),
             env.DB.prepare(`CREATE TABLE IF NOT EXISTS device_tokens (token TEXT PRIMARY KEY, family_id TEXT, created_at INTEGER, last_used_at INTEGER)`),
             env.DB.prepare(`CREATE TABLE IF NOT EXISTS recipes (id TEXT PRIMARY KEY, family_id TEXT, name TEXT, category TEXT, is_favorite INTEGER DEFAULT 0, is_archived INTEGER DEFAULT 0, share_to_family INTEGER DEFAULT 1, tenant_id TEXT DEFAULT 'global', data TEXT, updated_at INTEGER, created_at INTEGER)`),
@@ -136,9 +211,11 @@ async function ensureSchema(env: Env) {
             "ALTER TABLE recipes ADD COLUMN family_id TEXT",
             "ALTER TABLE recipes ADD COLUMN tenant_id TEXT DEFAULT 'global'",
             "ALTER TABLE meal_plans ADD COLUMN family_id TEXT",
-            "ALTER TABLE restaurants ADD COLUMN family_id TEXT"
+            "ALTER TABLE restaurants ADD COLUMN family_id TEXT",
+            "ALTER TABLE device_tokens ADD COLUMN is_admin INTEGER DEFAULT 0"
         ];
 
+        let allApplied = true;
         for (const query of migrations) {
             try {
                 await env.DB.prepare(query).run();
@@ -147,8 +224,12 @@ async function ensureSchema(env: Env) {
                 const errorMsg = (e && e.message) || "";
                 if (!errorMsg.includes("duplicate column name")) {
                     console.error(`Migration failed (${query}):`, errorMsg);
+                    allApplied = false;
                 }
             }
+        }
+        if (allApplied) {
+            await env.DB.prepare("INSERT OR REPLACE INTO app_meta (key, value) VALUES ('schema_version', ?)").bind(String(SCHEMA_VERSION)).run();
         }
         schemaInitialized = true;
     } catch (e: any) {
@@ -159,19 +240,29 @@ async function ensureSchema(env: Env) {
 // --- Handlers ---
 
 // 1. Auth & Admin Handlers
-async function handleAuth(request: Request, env: Env) {
+async function handleAuth(request: Request, env: Env, ctx: ExecutionContext) {
     await ensureSchema(env); // Ensure schema on auth too, to create families table
     const url = new URL(request.url);
-    const path = url.pathname.replace('/api/auth', ''); // /login, /register
+    const path = url.pathname.replace('/api/auth', ''); // /login, /register, /session
+
+    // SESSION: tells a device whether it's still signed in
+    if (request.method === "GET" && path === '/session') {
+        const session = await getSession(request, env);
+        if (!session) return errorResponse("Unauthorized", 401);
+        const family = await env.DB.prepare("SELECT name FROM families WHERE id = ?").bind(session.familyId).first();
+        if (!family) return errorResponse("Unauthorized", 401);
+        return jsonResponse({ familyId: session.familyId, name: family.name, isAdmin: session.isAdmin });
+    }
 
     if (request.method !== "POST") return errorResponse("Method Not Allowed", 405);
     
-    const body: any = await request.json();
+    const body = await readJson(request);
 
     // REGISTER
     if (path === '/register') {
         const { familyName, password, adminPassword } = body;
-        if (!familyName || !password || !adminPassword) return errorResponse("Missing fields", 400);
+        if (!isText(familyName) || !isText(password, 1000) || !isText(adminPassword, 1000)) return errorResponse("Missing fields", 400);
+        if (await tooManyTries(request, env, 'register')) return tooManyTriesResponse();
 
         try {
             // Check for existing family name (case-insensitive)
@@ -179,18 +270,16 @@ async function handleAuth(request: Request, env: Env) {
             if (exists) return errorResponse("Family name already exists", 409);
 
             const salt = generateSalt();
-            const pwHash = await hashPassword(password, salt);
-            const adminHash = await hashPassword(adminPassword, salt);
             const familyId = crypto.randomUUID();
-            const now = Date.now();
 
             await env.DB.prepare(
                 "INSERT INTO families (id, name, password_hash, admin_password_hash, salt, created_at) VALUES (?, ?, ?, ?, ?, ?)"
-            ).bind(familyId, familyName, pwHash, adminHash, salt, now).run();
+            ).bind(familyId, familyName, await hashPassword(password, salt), await hashPassword(adminPassword, salt), salt, Date.now()).run();
+            upgradePasswordHash(env, ctx, familyId, 'password_hash', password, salt);
+            upgradePasswordHash(env, ctx, familyId, 'admin_password_hash', adminPassword, salt);
 
             // Auto-login: Issue token
-            const token = generateToken();
-            await env.DB.prepare("INSERT INTO device_tokens (token, family_id, created_at, last_used_at) VALUES (?, ?, ?, ?)").bind(token, familyId, now, now).run();
+            const token = await issueDeviceToken(env, familyId, true);
 
             return jsonResponse({ success: true, token, familyId, name: familyName, isAdmin: true });
         } catch (e: any) {
@@ -201,55 +290,23 @@ async function handleAuth(request: Request, env: Env) {
     // LOGIN
     if (path === '/login') {
         const { familyName, password } = body;
-        if (!familyName || !password) return errorResponse("Missing credentials", 400);
+        if (!isText(familyName) || !isText(password, 1000)) return errorResponse("Missing credentials", 400);
+        if (await tooManyTries(request, env, 'login')) return tooManyTriesResponse();
 
         try {
             // Case-insensitive lookup for login convenience
             const family = await env.DB.prepare("SELECT * FROM families WHERE lower(name) = lower(?)").bind(familyName).first();
-            if (!family) return errorResponse("Family not found", 404);
 
-            let isAdmin = false;
-            let isValid = false;
+            // One answer for both cases, after the same work, so nobody can find out which families exist
+            const { matched, isOldFormat } = await checkPassword(password, family ? family.salt : 'no-such-family', {
+                password_hash: family?.password_hash ?? null,
+                admin_password_hash: family?.admin_password_hash ?? null
+            });
+            if (!family || !matched) return errorResponse("Family name or password is incorrect", 401);
 
-            // 1. Check if it's the access password
-            const hash = await hashPassword(password, family.salt);
-            if (hash === family.password_hash) {
-                isValid = true;
-            } else {
-                // 1b. Check legacy PBKDF2 access password
-                const legacyHash = await hashPasswordPBKDF2(password, family.salt);
-                if (legacyHash === family.password_hash) {
-                    isValid = true;
-                    // Migrate
-                    const newHash = await hashPassword(password, family.salt);
-                    await env.DB.prepare("UPDATE families SET password_hash = ? WHERE id = ?").bind(newHash, family.id).run();
-                }
-            }
-
-            // 2. Check if it's the admin password
-            if (!isValid) {
-                if (hash === family.admin_password_hash) {
-                    isValid = true;
-                    isAdmin = true;
-                } else {
-                    // 2b. Check legacy PBKDF2 admin password
-                    const legacyHash = await hashPasswordPBKDF2(password, family.salt);
-                    if (legacyHash === family.admin_password_hash) {
-                        isValid = true;
-                        isAdmin = true;
-                        // Migrate
-                        const newAdminHash = await hashPassword(password, family.salt);
-                        await env.DB.prepare("UPDATE families SET admin_password_hash = ? WHERE id = ?").bind(newAdminHash, family.id).run();
-                    }
-                }
-            }
-
-            if (!isValid) return errorResponse("Incorrect password", 401);
-
-            // Issue token
-            const token = generateToken();
-            const now = Date.now();
-            await env.DB.prepare("INSERT INTO device_tokens (token, family_id, created_at, last_used_at) VALUES (?, ?, ?, ?)").bind(token, family.id, now, now).run();
+            const isAdmin = matched === 'admin_password_hash';
+            const token = await issueDeviceToken(env, family.id, isAdmin);
+            if (isOldFormat) upgradePasswordHash(env, ctx, family.id, matched as 'password_hash' | 'admin_password_hash', password, family.salt);
 
             return jsonResponse({ success: true, token, familyId: family.id, name: family.name, isAdmin });
         } catch (e: any) {
@@ -261,24 +318,25 @@ async function handleAuth(request: Request, env: Env) {
 }
 
 // Admin Actions
-async function handleAdmin(request: Request, env: Env) {
+async function handleAdmin(request: Request, env: Env, ctx: ExecutionContext) {
+    await ensureSchema(env);
     const session = await getSession(request, env);
-    if (!session) return errorResponse("Unauthorized", 401);
+    if (!session) return errorResponse("Your sign-in to this family has ended. Sign in again.", 401);
 
-    const body: any = await request.json();
+    const body = await readJson(request);
     const { action, adminPassword } = body; // action: 'update_password' | 'delete_family' | 'rename_family'
+    if (!isText(adminPassword, 1000)) return errorResponse("Enter the admin password", 400);
+    if (await tooManyTries(request, env, 'admin')) return tooManyTriesResponse();
 
     try {
         // Verify Admin Password
         const family = await env.DB.prepare("SELECT * FROM families WHERE id = ?").bind(session.familyId).first();
         if (!family) return errorResponse("Family not found", 404);
 
-        let adminHashCheck = await hashPassword(adminPassword, family.salt);
-        if (adminHashCheck !== family.admin_password_hash) {
-            adminHashCheck = await hashPasswordPBKDF2(adminPassword, family.salt);
-            if (adminHashCheck !== family.admin_password_hash) {
-                return errorResponse("Invalid Admin Password", 403);
-            }
+        const adminCheck = await checkPassword(adminPassword, family.salt, { admin_password_hash: family.admin_password_hash });
+        if (!adminCheck.matched) return errorResponse("Invalid Admin Password", 403);
+        if (adminCheck.isOldFormat && action !== 'update_passwords') {
+            upgradePasswordHash(env, ctx, family.id, 'admin_password_hash', adminPassword, family.salt);
         }
 
         if (action === 'verify') {
@@ -300,15 +358,30 @@ async function handleAdmin(request: Request, env: Env) {
         if (action === 'update_passwords') {
             const { newFamilyPassword, newAdminPassword } = body;
             if (!newFamilyPassword && !newAdminPassword) return errorResponse("No changes requested", 400);
+            if ((newFamilyPassword && !isText(newFamilyPassword, 1000)) || (newAdminPassword && !isText(newAdminPassword, 1000))) return errorResponse("Invalid password", 400);
 
-            let newPwHash = family.password_hash;
-            let newAdminHash = family.admin_password_hash;
-
-            if (newFamilyPassword) newPwHash = await hashPassword(newFamilyPassword, family.salt);
-            if (newAdminPassword) newAdminHash = await hashPassword(newAdminPassword, family.salt);
-
-            await env.DB.prepare("UPDATE families SET password_hash = ?, admin_password_hash = ? WHERE id = ?")
-                .bind(newPwHash, newAdminHash, session.familyId).run();
+            const changes: any[] = [];
+            if (newFamilyPassword) {
+                changes.push(
+                    env.DB.prepare("UPDATE families SET password_hash = ? WHERE id = ?").bind(await hashPassword(newFamilyPassword, family.salt), session.familyId),
+                    // A new family password signs out every other device and cancels invite and view links
+                    env.DB.prepare("DELETE FROM device_tokens WHERE family_id = ? AND token != ?").bind(session.familyId, session.token),
+                    env.DB.prepare("DELETE FROM family_links WHERE family_id = ?").bind(session.familyId)
+                );
+            }
+            if (newAdminPassword) {
+                changes.push(env.DB.prepare("UPDATE families SET admin_password_hash = ? WHERE id = ?").bind(await hashPassword(newAdminPassword, family.salt), session.familyId));
+            }
+            await env.DB.batch(changes);
+            if (newAdminPassword) {
+                try {
+                    await env.DB.prepare("UPDATE device_tokens SET is_admin = 0 WHERE family_id = ? AND token != ?").bind(session.familyId, session.token).run();
+                } catch (e) {
+                    console.error("Could not clear admin devices", e);
+                }
+            }
+            if (newFamilyPassword) upgradePasswordHash(env, ctx, family.id, 'password_hash', newFamilyPassword, family.salt);
+            if (newAdminPassword) upgradePasswordHash(env, ctx, family.id, 'admin_password_hash', newAdminPassword, family.salt);
             
             return jsonResponse({ success: true });
         }
@@ -1002,6 +1075,7 @@ async function handleFamilyLinks(request: Request, env: Env) {
         const body: any = await request.json();
         const token = body.token;
         if (!token) return errorResponse("Missing token", 400);
+        if (await tooManyTries(request, env, 'join')) return tooManyTriesResponse();
 
         const link = await env.DB.prepare("SELECT * FROM family_links WHERE token = ?").bind(token).first();
         if (!link) return errorResponse("Invalid link", 404);
@@ -1012,10 +1086,7 @@ async function handleFamilyLinks(request: Request, env: Env) {
         if (!family) return errorResponse("Family not found", 404);
 
         // Issue token
-        const deviceToken = generateToken();
-        await env.DB.prepare(
-            "INSERT INTO device_tokens (token, family_id, created_at, last_used_at) VALUES (?, ?, ?, ?)"
-        ).bind(deviceToken, family.id, Date.now(), Date.now()).run();
+        const deviceToken = await issueDeviceToken(env, family.id, false);
 
         return new Response(JSON.stringify({ success: true, token: deviceToken, familyId: family.id, name: family.name }), { headers: corsHeaders });
     }
@@ -1068,8 +1139,8 @@ export default {
             }
 
             // New Routes
-            if (url.pathname.startsWith('/api/auth')) return await handleAuth(request, env);
-            if (url.pathname.startsWith('/api/admin')) return await handleAdmin(request, env);
+            if (url.pathname.startsWith('/api/auth')) return await handleAuth(request, env, ctx);
+            if (url.pathname.startsWith('/api/admin')) return await handleAdmin(request, env, ctx);
             
             // Share Routes
             if (url.pathname.startsWith('/api/share')) return await handleShare(request, env);

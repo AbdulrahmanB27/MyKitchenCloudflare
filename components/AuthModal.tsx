@@ -28,7 +28,7 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
     const [inviteCodeInput, setInviteCodeInput] = useState('');
     
     // Admin Actions State
-    const [adminAction, setAdminAction] = useState<'update'|'delete'|'rename'|'view_password'|'links'|'backup'|'images'>('update');
+    const [adminAction, setAdminAction] = useState<'update'|'delete'|'rename'|'backup'|'images'>('update');
     const [isAdminActionOpen, setIsAdminActionOpen] = useState(false);
     const adminActionDropdownRef = React.useRef<HTMLDivElement>(null);
     const submitTypeRef = React.useRef<'backup'|'restore'|'scan_images'|'clean_images'|null>(null);
@@ -50,7 +50,7 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
     
     
     // UI Drawer State (Mutually Exclusive)
-    const [activeDrawer, setActiveDrawer] = useState<'password' | 'share' | 'admin' | null>(null);
+    const [activeDrawer, setActiveDrawer] = useState<'share' | 'admin' | null>(null);
     const [drawerFamilyId, setDrawerFamilyId] = useState<string | null>(null);
     
     const [refreshTrigger, setRefreshTrigger] = useState(0);
@@ -63,7 +63,6 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
     };
 
     const quickShareFamily = activeDrawer === 'share' ? getDrawerSession() : null;
-    const showPasswordInline = activeDrawer === 'password';
 
     useEffect(() => {
         const handleClickOutside = (event: MouseEvent) => {
@@ -267,8 +266,6 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
     async function handleAdminSubmit(e: React.FormEvent) {
         e.preventDefault();
         
-        if (adminAction === 'view_password' || adminAction === 'links') return;
-
         const targetSession = getDrawerSession();
         if (!targetSession) return;
 
@@ -400,29 +397,10 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
                                             <div className="flex items-center gap-2">
                                                 <span className="font-bold text-text-main dark:text-white">{s.name}</span>
                                             </div>
+                                            {s.expired && <span className="text-xs text-amber-700 dark:text-amber-400 mt-1">Signed out. Join again with the family password.</span>}
                                         </div>
                                         
                                         <div className="flex items-stretch">
-                                            <button 
-                                                onClick={(e) => {
-                                                    e.stopPropagation();
-                                                    if (activeDrawer === 'password' && drawerFamilyId === s.id) {
-                                                        setActiveDrawer(null);
-                                                        setDrawerFamilyId(null);
-                                                    } else {
-                                                        setActiveDrawer('password');
-                                                        setDrawerFamilyId(s.id);
-                                                        setConfirmLeaveFamily(null);
-                                                    }
-                                                }}
-                                                className={`px-3 flex items-center justify-center transition-colors ${activeDrawer === 'password' && drawerFamilyId === s.id ? 'text-forest-green dark:text-accent-herb' : 'text-text-secondary hover:text-forest-green dark:hover:text-accent-herb'}`}
-                                                title="View Password"
-                                            >
-                                                {activeDrawer === 'password' && drawerFamilyId === s.id ? <EyeOff size={18} /> : <Eye size={18} />}
-                                            </button>
-                                            <div className="flex items-center">
-                                                <div className="w-px h-6 bg-border-thin dark:bg-border-dark opacity-30"></div>
-                                            </div>
                                             <button 
                                                 onClick={(e) => {
                                                     e.stopPropagation();
@@ -485,34 +463,6 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
                                     </div>
 
                                     {/* Inline Detail Drawers */}
-                                    {showPasswordInline && s.id === drawerFamilyId && s.id !== 'private' && (
-                                        <motion.div 
-                                            initial={{ opacity: 0, height: 0 }}
-                                            animate={{ opacity: 1, height: 'auto' }}
-                                            exit={{ opacity: 0, height: 0 }}
-                                            className="p-4 bg-white dark:bg-card-dark border border-border-thin dark:border-border-dark rounded-xl space-y-3 shadow-sm mb-3 overflow-hidden"
-                                        >
-                                            <div className="flex justify-between items-center">
-                                                <h4 className="text-xs font-bold text-text-secondary uppercase">Access Password</h4>
-                                                <button onClick={() => { setActiveDrawer(null); setDrawerFamilyId(null); }} className="text-text-secondary hover:text-text-main dark:hover:text-white"><X size={14} /></button>
-                                            </div>
-                                            <div className="flex items-center gap-3 bg-bg-subtle dark:bg-white/5 p-3 rounded-lg border border-border-thin dark:border-border-dark">
-                                                <div className="font-mono text-base font-bold text-text-main dark:text-white tracking-wider flex-1 text-center">
-                                                    {s.password || 'Not stored securely'}
-                                                </div>
-                                                <button 
-                                                    onClick={() => copyToClipboard(s.password || '')}
-                                                    className="text-[10px] font-bold px-2 py-1 bg-gray-200 dark:bg-gray-700 rounded text-text-main dark:text-white hover:bg-gray-300 dark:hover:bg-gray-600 transition-colors"
-                                                >
-                                                    Copy
-                                                </button>
-                                            </div>
-                                            {!s.password && (
-                                                <p className="text-[10px] text-text-secondary leading-tight">Password not stored on this device. Log out & back in to save it.</p>
-                                            )}
-                                        </motion.div>
-                                    )}
-
                                     {quickShareFamily?.id === s.id && (
                                         <motion.div 
                                             initial={{ opacity: 0, height: 0 }}
@@ -590,6 +540,11 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
                                                             <input type="password" value={newAdminPassword} onChange={e => setNewAdminPassword(e.target.value)} className="w-full p-2 text-sm rounded bg-white dark:bg-card-dark border border-border-thin dark:border-border-dark outline-none focus:border-forest-green dark:focus:border-accent-herb text-text-main dark:text-white" placeholder="Leave blank to keep current" />
                                                         </div>
                                                     </>
+                                                )}
+                                                {adminAction === 'update' && newFamilyPassword && (
+                                                    <p className="p-3 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 text-xs rounded-lg border border-amber-200 dark:border-amber-800/40">
+                                                        Everyone else in the family will need to sign in again with the new password, and links you've already shared for joining or viewing the kitchen will stop working.
+                                                    </p>
                                                 )}
                                                 {adminAction === 'rename' && (
                                                     <div>

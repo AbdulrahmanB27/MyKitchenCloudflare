@@ -171,7 +171,16 @@ export const safeClear = (): void => {
 
 // --- Auth & Session State ---
 
-export function getSavedSessions(): { id: string, name: string, token: string, password?: string, isAdmin?: boolean }[] {
+export interface SavedSession {
+    id: string;
+    name: string;
+    token: string;
+    isAdmin?: boolean;
+    expired?: boolean; // The server no longer accepts this sign-in. Recipes stay on the device until the person signs in again.
+    password?: string; // Only on devices last used with an older version. See upgradeSavedSessions.
+}
+
+export function getSavedSessions(): SavedSession[] {
     try {
         return JSON.parse(safeGetItem(STORAGE_KEY_SESSIONS) || '[]');
     } catch { return []; }
@@ -310,7 +319,7 @@ export const setAuthCallback = (cb: () => void) => {
 
 // --- API Helper ---
 
-export const apiCall = async (endpoint: string, method: string = 'GET', body?: any, options?: { skipAuthRedirect?: boolean, customToken?: string, isRetry?: boolean }) => {
+export const apiCall = async (endpoint: string, method: string = 'GET', body?: any, options?: { skipAuthRedirect?: boolean, customToken?: string }) => {
     const token = options?.customToken || safeGetItem(STORAGE_KEY_TOKEN);
 
     // Isolated test family bypass
@@ -341,58 +350,6 @@ export const apiCall = async (endpoint: string, method: string = 'GET', body?: a
         });
         clearTimeout(timeoutId);
 
-        if (res.status === 401) {
-            // Once a device or browser is logged in, it must NEVER auto log out!
-            // First check if we have saved credentials to silently re-authenticate in the background
-            if (!options?.isRetry && !options?.customToken) {
-                const currentFamId = getCurrentFamilyId();
-                const sessions = getSavedSessions();
-                const currentSession = (currentFamId && currentFamId !== 'private')
-                    ? sessions.find(s => s.id === currentFamId)
-                    : sessions[0];
-
-                if (currentSession && currentSession.name && currentSession.password) {
-                    try {
-                        const refreshRes = await fetch(`${apiBase}/auth/login`, {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({
-                                familyName: currentSession.name,
-                                password: currentSession.password
-                            })
-                        });
-                        if (refreshRes.ok) {
-                            const refreshData = await refreshRes.json();
-                            if (refreshData.token) {
-                                handleLoginSuccess(
-                                    refreshData.token,
-                                    refreshData.familyId || currentSession.id,
-                                    refreshData.name || currentSession.name,
-                                    currentSession.password,
-                                    refreshData.isAdmin ?? currentSession.isAdmin
-                                );
-                                // Retry the original request seamlessly with the refreshed token
-                                return await apiCall(endpoint, method, body, {
-                                    ...options,
-                                    isRetry: true,
-                                    customToken: refreshData.token
-                                });
-                            }
-                        }
-                    } catch (silentErr) {
-                        console.warn("Silent re-authentication failed, keeping session intact:", silentErr);
-                    }
-                }
-            }
-
-            // CRITICAL: NEVER auto-logout on 401!
-            // Do NOT remove STORAGE_KEY_TOKEN or evict sessions.
-            // The user stays logged in until they explicitly click "Log Out".
-            const err: any = new Error("Unauthorized");
-            err.status = 401;
-            throw err;
-        }
-
         if (!res.ok) {
             const text = await res.text();
             let err;
@@ -404,6 +361,9 @@ export const apiCall = async (endpoint: string, method: string = 'GET', body?: a
             const error: any = new Error(err.error || res.statusText);
             error.status = res.status;
             error.code = err.code;
+            // A sign-in only ends on this device when the person logs out. When the server stops
+            // accepting it (for example after a password change), it's marked so the app can ask to sign in again.
+            if (res.status === 401 && token && !endpoint.startsWith('/auth/')) markSessionExpired(token);
             throw error;
         }
 
@@ -428,9 +388,65 @@ export const apiCall = async (endpoint: string, method: string = 'GET', body?: a
     }
 };
 
+// --- Session upkeep ---
+
+const saveSessions = (sessions: SavedSession[]) => safeSetItem(STORAGE_KEY_SESSIONS, JSON.stringify(sessions));
+
+const markSessionExpired = (token: string) => {
+    const sessions = getSavedSessions();
+    const session = sessions.find(s => s.token === token);
+    if (!session || session.expired) return;
+    session.expired = true;
+    saveSessions(sessions);
+    window.dispatchEvent(new CustomEvent('auth-changed'));
+};
+
+export const getExpiredSessions = (): SavedSession[] => getSavedSessions().filter(s => s.expired);
+
+// Older versions kept the family password on the device. It's used one last time if the saved
+// sign-in stopped working, then deleted. If the server can't be reached it's kept for the next start.
+export const upgradeSavedSessions = async (): Promise<void> => {
+    for (const { id, name, token, password } of getSavedSessions()) {
+        if (!password || token === TEST_TOKEN) continue;
+        try {
+            let newToken: string | undefined;
+            const check = await fetch(`${getApiBase()}/auth/session`, { headers: { 'Authorization': `Bearer ${token}` } });
+            if (check.status === 401) {
+                const login = await fetch(`${getApiBase()}/auth/login`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ familyName: name, password })
+                });
+                if (login.ok) newToken = (await login.json()).token;
+                else if (login.status !== 401) continue;
+            } else if (!check.ok) {
+                continue;
+            }
+
+            saveSessions(getSavedSessions().map(s => {
+                if (s.id !== id) return s;
+                const { password: _removed, ...kept } = s;
+                return newToken ? { ...kept, token: newToken, expired: undefined } : { ...kept, expired: check.status === 401 || undefined };
+            }));
+            if (newToken && getCurrentFamilyId() === id) safeSetItem(STORAGE_KEY_TOKEN, newToken);
+            if (check.status === 401) window.dispatchEvent(new CustomEvent('auth-changed'));
+        } catch (e) {
+            console.warn(`Could not check the saved sign-in for ${name}`, e);
+        }
+    }
+};
+
 // --- Sync Logic ---
 
-export const retrySync = async () => {
+let currentRetry: Promise<void> | null = null;
+
+// Sends waiting changes. Only one run at a time, so a change is never sent twice.
+export const retrySync = (): Promise<void> => {
+    currentRetry ??= sendWaitingChanges().finally(() => { currentRetry = null; });
+    return currentRetry;
+};
+
+const sendWaitingChanges = async () => {
     if (!navigator.onLine || !hasAuthToken()) return;
     
     const queue = await idb.getSyncQueue();
@@ -468,7 +484,7 @@ export const retrySync = async () => {
             // If the error is a client-side error (4xx) but NOT 401 (auth issue),
             // it means the data is likely bad or invalid (e.g. 400 Bad Request, 404 Not Found).
             // We should remove it from the queue so it doesn't block future syncs forever.
-            if (e.status && e.status >= 400 && e.status < 500 && e.status !== 401) {
+            if (e.status && e.status >= 400 && e.status < 500 && ![401, 408, 429].includes(e.status)) {
                 console.warn(`Removing invalid item ${item.id} from queue (Status: ${e.status})`);
                 await removeFromSyncQueue(item.id);
             }
@@ -507,6 +523,8 @@ export const syncDown = async () => {
                     const recipes = await res.json();
                     allFetchedRecipes.push(...recipes);
                     successfulSessionIds.add(session.id);
+                } else if (res.status === 401) {
+                    markSessionExpired(session.token);
                 }
             } catch (e) {
                 console.warn(`Failed to sync session ${session.name}`, e);
@@ -1015,7 +1033,7 @@ export const authenticate = async (familyName: string, password: string): Promis
     if (familyName.toLowerCase() === TEST_FAMILY_NAME) {
         if (password === TEST_PASSWORD || password === TEST_ADMIN_PASSWORD) {
             const isAdmin = password === TEST_ADMIN_PASSWORD;
-            handleLoginSuccess(TEST_TOKEN, TEST_FAMILY_ID, "Test Family", password, isAdmin);
+            handleLoginSuccess(TEST_TOKEN, TEST_FAMILY_ID, "Test Family", isAdmin);
             return { success: true };
         }
         return { success: false, error: 'Incorrect password' };
@@ -1024,7 +1042,7 @@ export const authenticate = async (familyName: string, password: string): Promis
     try {
         const res = await apiCall('/auth/login', 'POST', { familyName, password });
         if (res.token) {
-            handleLoginSuccess(res.token, res.familyId, res.name, password, res.isAdmin);
+            handleLoginSuccess(res.token, res.familyId, res.name, res.isAdmin);
             return { success: true };
         }
         return { success: false, error: 'Invalid response' };
@@ -1037,7 +1055,7 @@ export const registerFamily = async (familyName: string, password: string, admin
     try {
         const res = await apiCall('/auth/register', 'POST', { familyName, password, adminPassword });
         if (res.token) {
-            handleLoginSuccess(res.token, res.familyId, res.name, password, res.isAdmin);
+            handleLoginSuccess(res.token, res.familyId, res.name, res.isAdmin);
             return { success: true };
         }
         return { success: false, error: 'Invalid response' };
@@ -1080,7 +1098,7 @@ export const fetchPublicFamily = async (token: string): Promise<{ familyName: st
     }
 };
 
-const handleLoginSuccess = (token: string, familyId: string, name: string, password?: string, isAdmin?: boolean) => {
+const handleLoginSuccess = (token: string, familyId: string, name: string, isAdmin?: boolean) => {
     safeSetItem(STORAGE_KEY_TOKEN, token);
     safeSetItem(STORAGE_KEY_FAMILY_ID, familyId);
     safeSetItem(STORAGE_KEY_FAMILY_NAME, name);
@@ -1088,19 +1106,15 @@ const handleLoginSuccess = (token: string, familyId: string, name: string, passw
     // Save session
     const sessions = getSavedSessions();
     if (!sessions.find(s => s.id === familyId)) {
-        sessions.push({ id: familyId, name, token, password, isAdmin });
-        safeSetItem(STORAGE_KEY_SESSIONS, JSON.stringify(sessions));
+        saveSessions([...sessions, { id: familyId, name, token, isAdmin }]);
     } else {
-        // Update token and password
-        const updated = sessions.map(s => s.id === familyId ? { ...s, token, password: password || s.password, isAdmin: isAdmin ?? s.isAdmin } : s);
-        safeSetItem(STORAGE_KEY_SESSIONS, JSON.stringify(updated));
+        saveSessions(sessions.map(s => s.id === familyId ? { id: s.id, name, token, isAdmin: isAdmin ?? s.isAdmin } : s));
     }
     
     window.dispatchEvent(new CustomEvent('auth-changed'));
 
-    // Trigger sync
-    retrySync();
-    syncDown();
+    // Send waiting changes first, so the sync after it doesn't bring back older versions
+    retrySync().catch(() => {}).then(() => syncDown());
 };
 
 export const isCurrentFamilyAdmin = (): boolean => {

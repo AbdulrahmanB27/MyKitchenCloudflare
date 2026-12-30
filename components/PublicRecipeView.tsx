@@ -8,16 +8,17 @@ import { v4 as uuidv4 } from 'uuid';
 
 interface PublicRecipeViewProps {
     recipeId: string;
+    recipe?: Recipe; // Already loaded, for example from a family's read-only link
     shareToken?: string | null;
     onClose: () => void;
     onSave?: (recipe: Recipe) => void;
 }
 
-const PublicRecipeView: React.FC<PublicRecipeViewProps> = ({ recipeId, shareToken, onClose, onSave }) => {
-    const [recipe, setRecipe] = useState<Recipe | null>(null);
-    const [loading, setLoading] = useState(true);
+const PublicRecipeView: React.FC<PublicRecipeViewProps> = ({ recipeId, recipe: loadedRecipe, shareToken, onClose, onSave }) => {
+    const [recipe, setRecipe] = useState<Recipe | null>(loadedRecipe ?? null);
+    const [loading, setLoading] = useState(!loadedRecipe);
     const [error, setError] = useState('');
-    const [currentServings, setCurrentServings] = useState<number>(1);
+    const [currentServings, setCurrentServings] = useState<number>(loadedRecipe?.servings || 1);
     const [isCookMode, setIsCookMode] = useState(false);
     const [showShareModal, setShowShareModal] = useState(false);
     const [checkedIngredients, setCheckedIngredients] = useState<Set<number>>(new Set());
@@ -41,26 +42,10 @@ const PublicRecipeView: React.FC<PublicRecipeViewProps> = ({ recipeId, shareToke
     };
 
     useEffect(() => {
+        if (loadedRecipe) return;
         const load = async () => {
             try {
-                let url = '';
-                if (shareToken) {
-                    url = `${db.getApiBase()}/share/recipe?recipeId=${encodeURIComponent(recipeId)}&token=${encodeURIComponent(shareToken)}`;
-                } else {
-                    url = `${db.getApiBase()}/share?id=${encodeURIComponent(recipeId)}`;
-                }
-
-                const res = await fetch(url);
-                if (!res.ok) {
-                    const errorText = await res.text();
-                    try {
-                        const errorJson = JSON.parse(errorText);
-                        throw new Error(errorJson.error || "Recipe not found or link invalid");
-                    } catch (e) {
-                         throw new Error(errorText || "Recipe not found or link invalid");
-                    }
-                }
-                const data = await res.json();
+                const data = await db.getSharedRecipe(recipeId, shareToken);
                 setRecipe(data);
                 setCurrentServings(data.servings || 1);
             } catch (e: any) {
@@ -71,7 +56,7 @@ const PublicRecipeView: React.FC<PublicRecipeViewProps> = ({ recipeId, shareToke
             }
         };
         load();
-    }, [recipeId, shareToken]);
+    }, [recipeId, shareToken, loadedRecipe]);
 
     const groupedIngredients = useMemo(() => {
         if (!recipe) return [];
@@ -123,6 +108,9 @@ const PublicRecipeView: React.FC<PublicRecipeViewProps> = ({ recipeId, shareToke
         return result;
     }, [recipe]);
 
+    // A recipe opened from a family's read-only link has no link of its own
+    const hasLink = !!shareToken || !loadedRecipe;
+
     const getShareUrl = () => {
         const link = `${db.getShareOrigin()}/?recipeId=${encodeURIComponent(recipeId)}`;
         return shareToken ? `${link}&share=${encodeURIComponent(shareToken)}` : link;
@@ -152,7 +140,7 @@ const PublicRecipeView: React.FC<PublicRecipeViewProps> = ({ recipeId, shareToke
             });
         });
 
-        text += `\nShared via MyKitchen: ${getShareUrl()}`;
+        if (hasLink) text += `\nShared via MyKitchen: ${getShareUrl()}`;
         return text;
     };
 
@@ -240,7 +228,13 @@ const PublicRecipeView: React.FC<PublicRecipeViewProps> = ({ recipeId, shareToke
     };
 
     if (loading) return <div className="flex items-center justify-center h-screen text-primary font-bold">Loading...</div>;
-    if (error || !recipe) return <div className="flex items-center justify-center h-screen text-red-500 font-bold">{error || "Recipe not found"}</div>;
+    if (error || !recipe) return (
+        <div className="flex flex-col items-center justify-center gap-4 h-screen p-8 text-center bg-bg-white dark:bg-bg-dark">
+            <h1 className="text-xl font-bold text-text-main dark:text-white">Recipe not available</h1>
+            <p className="max-w-sm text-text-secondary dark:text-text-secondary-dark">{error || "This recipe isn't shared any more. It may have been deleted."}</p>
+            <button onClick={onClose} className="px-5 py-2.5 rounded-xl bg-forest-green dark:bg-accent-herb text-white dark:text-black font-bold">Go to MyKitchen</button>
+        </div>
+    );
 
     const originalServings = recipe.servings || 1;
     const scalingFactor = currentServings / originalServings;
@@ -482,7 +476,7 @@ const PublicRecipeView: React.FC<PublicRecipeViewProps> = ({ recipeId, shareToke
                         <div className="p-6 flex flex-col gap-4">
                             
                             {/* Copy Link Split Button */}
-                            <div className="flex flex-col gap-1">
+                            {hasLink && <div className="flex flex-col gap-1">
                                 <div className="flex w-full rounded-xl border border-border-thin dark:border-border-dark overflow-hidden shadow-sm group">
                                     <button 
                                         onClick={() => handleLinkAction('copy')}
@@ -505,7 +499,7 @@ const PublicRecipeView: React.FC<PublicRecipeViewProps> = ({ recipeId, shareToke
                                         <Share size={20} />
                                     </button>
                                 </div>
-                            </div>
+                            </div>}
 
                             {/* Copy Text Split Button */}
                             <div className="flex flex-col gap-1">

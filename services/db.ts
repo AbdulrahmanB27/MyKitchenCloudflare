@@ -761,30 +761,23 @@ export const getRecipe = async (id: string): Promise<Recipe | undefined> => {
 };
 
 export const shareRecipe = async (recipeId: string): Promise<string> => {
-    try {
-        // Fetch local recipe data to send to server in case it doesn't exist there
-        const recipe = await idb.getOne(STORE_RECIPES, recipeId);
-        
-        const res = await apiCall(`/recipes/${recipeId}/share`, 'POST', recipe);
-        return res.token;
-    } catch (e: any) {
-        console.error("Failed to share recipe:", e, e.status);
-        throw e;
-    }
+    if (!hasAuthToken()) throw new Error("Sign in to a family to share a link. Copy Text works without signing in.");
+    // The server only needs the recipe itself when it's just on this device
+    const recipe = await idb.getOne<Recipe>(STORE_RECIPES, recipeId);
+    const customToken = recipe?.shareToFamily ? getFamilyToken(recipe.familyId) : undefined;
+    const res = await apiCall(`/recipes/${encodeURIComponent(recipeId)}/share`, 'POST', recipe, { customToken });
+    return res.token;
 };
 
-export const getSharedRecipe = async (recipeId: string, token: string): Promise<Recipe> => {
-    try {
-        const res = await fetch(`${getApiBase()}/share/recipe?recipeId=${recipeId}&token=${token}`);
-        if (!res.ok) {
-            const errorData = await res.json().catch(() => ({ error: 'Recipe link is invalid or removed' }));
-            throw new Error(errorData.error || `Server responded with ${res.status}`);
-        }
-        return res.json();
-    } catch (e: any) {
-        console.error("getSharedRecipe failed:", e);
-        throw e;
-    }
+// Reads a recipe behind a share link. Older links have no token.
+export const getSharedRecipe = async (recipeId: string, token?: string | null): Promise<Recipe> => {
+    const path = token
+        ? `/share/recipe?recipeId=${encodeURIComponent(recipeId)}&token=${encodeURIComponent(token)}`
+        : `/share?id=${encodeURIComponent(recipeId)}`;
+    const res = await fetch(`${getApiBase()}${path}`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || "This recipe can't be opened right now. Try again in a minute.");
+    return data;
 };
 
 export const normalizeRecipeImages = (recipe: Recipe): Recipe => {
@@ -1010,8 +1003,8 @@ export const uploadImage = async (blob: Blob): Promise<string> => {
     });
 
     if (!res.ok) {
-        const errText = await res.text().catch(() => '');
-        throw new Error(`Upload failed (${res.status}): ${errText || res.statusText}`);
+        const { error } = await res.json().catch(() => ({ error: '' }));
+        throw new Error(error || `Upload failed (${res.status})`);
     }
     const data = await res.json();
     
@@ -1279,8 +1272,9 @@ export const createVoteSession = async (subset?: Restaurant[], mode: 'list' | 's
     if (!ENABLE_RESTAURANTS || settings.enableRestaurants === false) return null;
     const restaurants = subset || await getRestaurants();
     try {
-        const res = await apiCall('/vote_sessions', 'POST', { deviceId: getDeviceId(), restaurants, mode });
-        return res;
+        const { hostKey, ...session } = await apiCall('/vote_sessions', 'POST', { deviceId: getDeviceId(), restaurants, mode });
+        safeSetItem(`vote_host_${session.id}`, hostKey); // Proves this device started the vote
+        return session;
     } catch (e) { console.error(e); return null; }
 };
 
@@ -1299,6 +1293,8 @@ export const submitVote = async (sessionId: string, restaurantId: string, voteVa
 
 export const endSession = async (sessionId: string) => {
     try {
-        await apiCall(`/vote_sessions?id=${sessionId}`, 'DELETE');
+        const hostKey = safeGetItem(`vote_host_${sessionId}`) || '';
+        await apiCall(`/vote_sessions?id=${sessionId}&hostKey=${encodeURIComponent(hostKey)}`, 'DELETE');
+        safeRemoveItem(`vote_host_${sessionId}`);
     } catch (e) { console.error(e); }
 };

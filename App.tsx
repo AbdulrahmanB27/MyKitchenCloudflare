@@ -1076,7 +1076,7 @@ const App: React.FC = () => {
   );
 
   if (sharedRecipeId) {
-      return <PublicRecipeView recipeId={sharedRecipeId} shareToken={shareToken} onClose={() => setSharedRecipeId(null)} onSave={handleSaveSharedRecipe} />;
+      return <PublicRecipeView recipeId={sharedRecipeId} recipe={shareToken ? undefined : publicFamilyView?.recipes.find(r => r?.id === sharedRecipeId)} shareToken={shareToken} onClose={() => { setSharedRecipeId(null); setShareToken(null); }} onSave={handleSaveSharedRecipe} />;
   }
 
   return (

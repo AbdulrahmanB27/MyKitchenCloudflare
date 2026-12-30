@@ -281,8 +281,8 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
         }
     } catch (e: any) {
         console.error("Share failed", e);
-        const msg = e.message || "Unknown error";
-        showToast?.(`Failed to generate link: ${msg}`);
+        if (e.name === 'AbortError') return; // The person closed the share sheet
+        showToast?.(e.message || "The link couldn't be made. Try again in a minute.", 'error');
     }
   };
 

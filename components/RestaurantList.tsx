@@ -9,6 +9,7 @@ import DeleteConfirmationModal from './DeleteConfirmationModal';
 import SortMenu from './SortMenu';
 import { v4 as uuidv4 } from 'uuid';
 import { sanitize, isNotEmpty, isValidUrl } from '../utils/validation';
+import { prepareImage } from '../utils/image';
 
 interface RestaurantListProps {
     onOpenMenu: () => void;
@@ -623,11 +624,12 @@ const RestaurantList: React.FC<RestaurantListProps> = ({ onOpenMenu, showToast, 
         if (!file) return;
         setIsUploading(true);
         try {
-            const url = await db.uploadImage(file);
+            const { blob } = await prepareImage(file);
+            const url = await db.uploadImage(blob);
             setFormData(prev => ({ ...prev, image: url }));
-        } catch (error) {
-            if (showToast) showToast("Failed to upload image.", 'error');
-            else if (showAlert) showAlert("Upload Error", "Failed to upload image.");
+        } catch (error: any) {
+            if (showToast) showToast(error.message || "Failed to upload image.", 'error');
+            else if (showAlert) showAlert("Upload Error", error.message || "Failed to upload image.");
         } finally {
             setIsUploading(false);
         }

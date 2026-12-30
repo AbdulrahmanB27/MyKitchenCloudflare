@@ -171,7 +171,7 @@ async function issueDeviceToken(env: Env, familyId: string, isAdmin: boolean): P
 
 // --- Schema Initialization & Migration ---
 // Raise this number when a table or column is added below
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 2;
 let schemaInitialized = false;
 async function ensureSchema(env: Env) {
     if (schemaInitialized) return;
@@ -204,7 +204,9 @@ async function ensureSchema(env: Env) {
             env.DB.prepare(`CREATE TABLE IF NOT EXISTS votes (id TEXT PRIMARY KEY, session_id TEXT, restaurant_id TEXT, device_id TEXT, vote_value INTEGER, created_at INTEGER)`),
             env.DB.prepare(`CREATE TABLE IF NOT EXISTS recipe_share_links (token TEXT PRIMARY KEY, family_id TEXT, recipe_id TEXT, created_at INTEGER, revoked_at INTEGER)`),
             env.DB.prepare(`CREATE TABLE IF NOT EXISTS family_links (token TEXT PRIMARY KEY, family_id TEXT, type TEXT, created_at INTEGER, expires_at INTEGER)`),
-            env.DB.prepare(`CREATE TABLE IF NOT EXISTS images (key TEXT PRIMARY KEY, content_type TEXT, data BLOB, size INTEGER, created_at INTEGER)`)
+            env.DB.prepare(`CREATE TABLE IF NOT EXISTS images (key TEXT PRIMARY KEY, content_type TEXT, data BLOB, size INTEGER, created_at INTEGER)`),
+            // Copies of device-only recipes that someone shared by link. Kept apart from the families' own recipes.
+            env.DB.prepare(`CREATE TABLE IF NOT EXISTS shared_recipes (id TEXT, family_id TEXT, data TEXT, created_at INTEGER, updated_at INTEGER, PRIMARY KEY (id, family_id))`)
         ]);
 
         const migrations = [
@@ -212,7 +214,8 @@ async function ensureSchema(env: Env) {
             "ALTER TABLE recipes ADD COLUMN tenant_id TEXT DEFAULT 'global'",
             "ALTER TABLE meal_plans ADD COLUMN family_id TEXT",
             "ALTER TABLE restaurants ADD COLUMN family_id TEXT",
-            "ALTER TABLE device_tokens ADD COLUMN is_admin INTEGER DEFAULT 0"
+            "ALTER TABLE device_tokens ADD COLUMN is_admin INTEGER DEFAULT 0",
+            "ALTER TABLE vote_sessions ADD COLUMN host_key TEXT"
         ];
 
         let allApplied = true;
@@ -349,6 +352,7 @@ async function handleAdmin(request: Request, env: Env, ctx: ExecutionContext) {
                 env.DB.prepare("DELETE FROM device_tokens WHERE family_id = ?").bind(session.familyId),
                 env.DB.prepare("DELETE FROM family_links WHERE family_id = ?").bind(session.familyId),
                 env.DB.prepare("DELETE FROM recipe_share_links WHERE family_id = ?").bind(session.familyId),
+                env.DB.prepare("DELETE FROM shared_recipes WHERE family_id = ?").bind(session.familyId),
                 env.DB.prepare("DELETE FROM recipes WHERE family_id = ?").bind(session.familyId),
                 // No shopping list table to delete from
                 env.DB.prepare("DELETE FROM meal_plans WHERE family_id = ?").bind(session.familyId),
@@ -576,6 +580,8 @@ async function handleRecipes(request: Request, env: Env, ctx: ExecutionContext) 
             if (previous && previous.family_id !== session.familyId) {
                 await env.DB.prepare("UPDATE recipe_share_links SET revoked_at = ? WHERE recipe_id = ? AND revoked_at IS NULL").bind(now, recipe.id).run();
             }
+            // Links now show the family's version instead of the copy made while it was only on a device
+            await env.DB.prepare("DELETE FROM shared_recipes WHERE id = ? AND family_id = ?").bind(recipe.id, session.familyId).run();
             return jsonResponse({ success: true, timestamp: now });
         } catch(e: any) { return errorResponse(e.message); }
     }
@@ -699,10 +705,22 @@ async function handleRestaurants(request: Request, env: Env) {
     return errorResponse("Method Not Allowed", 405);
 }
 
-// 6. Vote Sessions & Votes (Public / Code based)
+// 6. Vote Sessions & Votes (joining and voting only take the code, starting takes a sign-in)
+const VOTE_SESSION_LENGTH = 24 * 60 * 60 * 1000;
+
+// Easy to read out loud: no letters that look or sound alike
+function generateVoteCode(): string {
+    const letters = 'ACDEFGHJKLMNPQRTUVWXYZ';
+    return Array.from(crypto.getRandomValues(new Uint32Array(4)), n => letters[n % letters.length]).join('');
+}
+
+async function getOpenVoteSession(env: Env, column: 'access_code' | 'id', value: string): Promise<any> {
+    return env.DB.prepare(`SELECT * FROM vote_sessions WHERE ${column} = ? AND active = 1 AND created_at > ? ORDER BY created_at DESC`)
+        .bind(value, Date.now() - VOTE_SESSION_LENGTH).first();
+}
+
 async function handleVoteSessions(request: Request, env: Env) {
     await ensureSchema(env);
-    // No auth check for public voting functionality
 
     const url = new URL(request.url);
 
@@ -710,7 +728,7 @@ async function handleVoteSessions(request: Request, env: Env) {
         const code = url.searchParams.get('code');
         if (!code) return errorResponse("Missing code", 400);
 
-        const session = await env.DB.prepare("SELECT * FROM vote_sessions WHERE access_code = ? AND active = 1").bind(code.toUpperCase()).first();
+        const session = await getOpenVoteSession(env, 'access_code', code.toUpperCase());
         if (!session) return errorResponse("Session not found", 404);
 
         const { results } = await env.DB.prepare("SELECT * FROM votes WHERE session_id = ?").bind(session.id).all();
@@ -730,35 +748,48 @@ async function handleVoteSessions(request: Request, env: Env) {
     }
 
     if (request.method === 'POST') {
-        const body: any = await request.json();
+        const login = await getSession(request, env);
+        if (!login) return errorResponse("Sign in to a family to start a vote", 401);
+
+        const body = await readJson(request);
+        const restaurants = Array.isArray(body.restaurants) ? body.restaurants : [];
+        const data = JSON.stringify(restaurants);
+        if (data.length > MAX_SHARED_LENGTH) return errorResponse("Too many places for one vote", 413);
+
+        let code = generateVoteCode();
+        while (await getOpenVoteSession(env, 'access_code', code)) code = generateVoteCode();
+
         const now = Date.now();
         const id = crypto.randomUUID();
-        // Generate 4-char alpha code
-        const code = Math.random().toString(36).substring(2, 6).toUpperCase().replace(/[0-9O]/g, 'X'); // Simple cleanup
-        
-        // Use provided restaurants snapshot or empty
-        const restaurantData = body.restaurants || [];
-
+        const hostKey = generateToken(); // Only the device that started the vote can end it
         await env.DB.prepare(
-            "INSERT INTO vote_sessions (id, access_code, data, created_at, active) VALUES (?, ?, ?, ?, 1)"
-        ).bind(id, code, JSON.stringify(restaurantData), now).run();
+            "INSERT INTO vote_sessions (id, access_code, data, created_at, active, host_key) VALUES (?, ?, ?, ?, 1, ?)"
+        ).bind(id, code, data, now, hostKey).run();
         
         return jsonResponse({ 
             id, 
             accessCode: code,
             createdAt: now, 
             active: true,
-            snapshot: restaurantData 
+            snapshot: restaurants,
+            hostKey
         });
     }
     
     // Deleting a session (closing it) deletes it from DB completely
     if (request.method === 'DELETE') {
         const id = url.searchParams.get('id');
+        const hostKey = url.searchParams.get('hostKey');
         if (!id) return errorResponse("Missing session ID", 400);
 
-        await env.DB.prepare("DELETE FROM votes WHERE session_id = ?").bind(id).run();
-        await env.DB.prepare("DELETE FROM vote_sessions WHERE id = ?").bind(id).run();
+        const session = await env.DB.prepare("SELECT host_key FROM vote_sessions WHERE id = ?").bind(id).first();
+        if (!session) return jsonResponse({ success: true });
+        if (!hostKey || session.host_key !== hostKey) return errorResponse("Only the person who started this vote can end it", 403);
+
+        await env.DB.batch([
+            env.DB.prepare("DELETE FROM votes WHERE session_id = ?").bind(id),
+            env.DB.prepare("DELETE FROM vote_sessions WHERE id = ?").bind(id)
+        ]);
 
         return jsonResponse({ success: true });
     }
@@ -771,13 +802,19 @@ async function handleVotes(request: Request, env: Env) {
     // Public endpoint for voting
 
     if (request.method === 'POST') {
-        const body: any = await request.json();
-        const now = Date.now();
-        const id = crypto.randomUUID();
-        
-        await env.DB.prepare("DELETE FROM votes WHERE session_id = ? AND restaurant_id = ? AND device_id = ?").bind(body.sessionId, body.restaurantId, body.deviceId).run();
-        await env.DB.prepare("INSERT INTO votes (id, session_id, restaurant_id, device_id, vote_value, created_at) VALUES (?, ?, ?, ?, ?, ?)")
-            .bind(id, body.sessionId, body.restaurantId, body.deviceId, body.voteValue, now).run();
+        const { sessionId, restaurantId, deviceId, voteValue } = await readJson(request);
+        if (!isText(sessionId) || !isText(restaurantId) || !isText(deviceId) || ![-1, 0, 1].includes(voteValue)) return errorResponse("Invalid vote", 400);
+
+        const session = await getOpenVoteSession(env, 'id', sessionId);
+        if (!session) return errorResponse("This vote has ended", 404);
+        const places = session.data ? JSON.parse(session.data) : [];
+        if (!places.some((p: any) => p?.id === restaurantId)) return errorResponse("That place isn't part of this vote", 400);
+
+        await env.DB.batch([
+            env.DB.prepare("DELETE FROM votes WHERE session_id = ? AND restaurant_id = ? AND device_id = ?").bind(sessionId, restaurantId, deviceId),
+            env.DB.prepare("INSERT INTO votes (id, session_id, restaurant_id, device_id, vote_value, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+                .bind(crypto.randomUUID(), sessionId, restaurantId, deviceId, voteValue, Date.now())
+        ]);
         return jsonResponse({ success: true });
     }
     return errorResponse("Method Not Allowed", 405);
@@ -792,6 +829,17 @@ function getImageMimeType(key: string, fileType?: string): string {
     if (ext === 'gif') return 'image/gif';
     if (ext === 'svg') return 'image/svg+xml';
     return 'image/jpeg';
+}
+
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+
+// Goes by the file's first bytes, because a file's name and type can claim anything
+function detectImageType(bytes: Uint8Array): { mimeType: string, extension: string } | null {
+    const startsWith = (offset: number, signature: number[]) => signature.every((b, i) => bytes[offset + i] === b);
+    if (startsWith(0, [0xFF, 0xD8, 0xFF])) return { mimeType: 'image/jpeg', extension: 'jpg' };
+    if (startsWith(0, [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])) return { mimeType: 'image/png', extension: 'png' };
+    if (startsWith(0, [0x52, 0x49, 0x46, 0x46]) && startsWith(8, [0x57, 0x45, 0x42, 0x50])) return { mimeType: 'image/webp', extension: 'webp' };
+    return null;
 }
 
 // 7. Images (Dual R2 & D1 Storage with fallback resilience)
@@ -830,7 +878,7 @@ async function handleImages(request: Request, env: Env) {
             try {
                 const row: any = await env.DB.prepare("SELECT content_type, data FROM images WHERE key = ?").bind(key).first();
                 if (row && row.data) {
-                    body = row.data;
+                    body = Array.isArray(row.data) ? new Uint8Array(row.data) : row.data; // D1 returns bytes as a list of numbers
                     contentType = row.content_type || '';
                     etag = `W/"d1-${key}"`;
                 }
@@ -849,6 +897,10 @@ async function handleImages(request: Request, env: Env) {
 
         const headers = new Headers();
         headers.set('Content-Type', contentType);
+        // Older uploads weren't checked. These stop such a file from running as a page on this site.
+        headers.set('X-Content-Type-Options', 'nosniff');
+        headers.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+        if (!contentType.startsWith('image/')) headers.set('Content-Disposition', 'attachment');
         if (etag) headers.set('ETag', etag);
         headers.set('Cache-Control', 'public, max-age=31536000, immutable');
         Object.entries(corsHeaders).forEach(([k, v]) => headers.set(k, v));
@@ -862,19 +914,19 @@ async function handleImages(request: Request, env: Env) {
         const formData = await request.formData();
         const file = formData.get('file');
         if (!file || !(file instanceof File)) return errorResponse("No file uploaded", 400);
+        if (file.size > MAX_IMAGE_BYTES) return errorResponse("That photo is too big. Photos can be up to 5 MB.", 413);
 
         try {
             const arrayBuffer = await file.arrayBuffer();
+            const imageType = detectImageType(new Uint8Array(arrayBuffer.slice(0, 16)));
+            if (!imageType) return errorResponse("Photos need to be JPEG, PNG or WebP", 415);
+
             const digest = await crypto.subtle.digest('SHA-256', arrayBuffer);
             const hashArray = Array.from(new Uint8Array(digest));
             const hashHex = hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
             
-            let extension = file.name.split('.').pop()?.toLowerCase();
-            if (!extension || extension === file.name || extension === 'blob') {
-                extension = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
-            }
+            const { mimeType, extension } = imageType;
             const uniqueKey = `${hashHex}.${extension}`;
-            const mimeType = getImageMimeType(uniqueKey, file.type);
 
             // Store in R2 if available
             if (env.IMAGES) {
@@ -912,6 +964,43 @@ async function handleImages(request: Request, env: Env) {
 }
 
 // 8. Share (Public / Token based)
+const MAX_SHARED_LENGTH = 1_000_000; // characters
+
+// What someone outside the family gets to see: the recipe, without the family's own details
+function toPublicRecipe(recipe: any) {
+    const { familyId, tenantId, tenantIds, mergedIds, shareToFamily, favorite, archived, deleted, lastOpenedAt, lastCookedAt, ...shown } = recipe;
+    return shown;
+}
+
+// The recipe behind a share link, or null if it was deleted
+async function getLinkedRecipe(env: Env, recipeId: string, linkFamilyId: string | null): Promise<any> {
+    const copy = await env.DB.prepare("SELECT data FROM shared_recipes WHERE id = ? AND family_id = ?").bind(recipeId, linkFamilyId ?? '').first();
+    const row = copy || await env.DB.prepare("SELECT data FROM recipes WHERE id = ? AND name != 'Deleted'").bind(recipeId).first();
+    if (!row) return null;
+    const recipe = typeof row.data === 'string' ? JSON.parse(row.data) : row.data;
+    return recipe && !recipe.deleted ? toPublicRecipe(recipe) : null;
+}
+
+async function getRecipeByShareToken(env: Env, recipeId: string, token: string): Promise<any> {
+    const share = await env.DB.prepare(
+        "SELECT family_id FROM recipe_share_links WHERE token = ? AND recipe_id = ? AND revoked_at IS NULL"
+    ).bind(token, recipeId).first();
+    return share ? getLinkedRecipe(env, recipeId, share.family_id) : null;
+}
+
+// Links made in February 2026 only carry the recipe's ID. They work for recipes that somebody shared by link, and for nothing else.
+async function getRecipeByIdOnly(env: Env, recipeId: string): Promise<any> {
+    const share = await env.DB.prepare(
+        "SELECT family_id FROM recipe_share_links WHERE recipe_id = ? AND revoked_at IS NULL ORDER BY created_at LIMIT 1"
+    ).bind(recipeId).first();
+    if (share) return getLinkedRecipe(env, recipeId, share.family_id);
+
+    const isPublic = await env.DB.prepare("SELECT id FROM recipes WHERE id = ? AND family_id = 'public'").bind(recipeId).first();
+    return isPublic ? getLinkedRecipe(env, recipeId, 'public') : null;
+}
+
+const recipeGoneResponse = () => errorResponse("This recipe isn't shared any more. It may have been deleted.", 404);
+
 async function handleShare(request: Request, env: Env) {
     try {
         await ensureSchema(env);
@@ -926,38 +1015,17 @@ async function handleShare(request: Request, env: Env) {
                 return errorResponse("Missing recipeId or token", 400);
             }
 
-            // 1. Validate token
-            const share = await env.DB.prepare(
-                "SELECT * FROM recipe_share_links WHERE token = ? AND recipe_id = ? AND revoked_at IS NULL"
-            ).bind(token, recipeId).first();
-
-            if (!share) {
-                return errorResponse("Invalid or revoked share link", 404);
-            }
-
-            // 2. Fetch recipe
-            const recipe = await env.DB.prepare(
-                "SELECT data FROM recipes WHERE id = ?"
-            ).bind(recipeId).first();
-
-            if (!recipe) {
-                return errorResponse("Recipe not found", 404);
-            }
-
-            const recipeData = typeof recipe.data === 'string' ? JSON.parse(recipe.data) : recipe.data;
-            return jsonResponse(recipeData);
+            const recipe = await getRecipeByShareToken(env, recipeId, token);
+            return recipe ? jsonResponse(recipe) : recipeGoneResponse();
         }
 
-        // GET /api/share?id=... (Legacy/Public ID)
+        // GET /api/share?id=... (older links)
         if (url.pathname === '/api/share') {
             const id = url.searchParams.get("id");
             if (!id) return errorResponse("Missing ID", 400);
 
-            const result = await env.DB.prepare("SELECT data FROM recipes WHERE id = ?").bind(id).first();
-            if (!result) return errorResponse("Recipe not found", 404);
-
-            const data = typeof result.data === 'string' ? JSON.parse(result.data) : result.data;
-            return jsonResponse(data);
+            const recipe = await getRecipeByIdOnly(env, id);
+            return recipe ? jsonResponse(recipe) : recipeGoneResponse();
         }
 
         return errorResponse("Not Found", 404);
@@ -972,73 +1040,41 @@ async function handleRecipeShare(request: Request, env: Env) {
         await ensureSchema(env);
         const url = new URL(request.url);
         // Path: /api/recipes/:id/share
-        const parts = url.pathname.split('/');
-        const recipeId = parts[3]; // "", "api", "recipes", "ID", "share" -> index 3
+        const recipeId = decodeURIComponent(url.pathname.split('/')[3] || ''); // "", "api", "recipes", "ID", "share" -> index 3
 
         if (!recipeId) return errorResponse("Missing Recipe ID", 400);
+        if (request.method !== 'POST') return errorResponse("Method Not Allowed", 405);
 
-        if (request.method === 'POST') {
-            // Auth optional
-            const session = await getSession(request, env);
-            const familyId = session ? session.familyId : 'public';
+        const session = await getSession(request, env);
+        if (!session) return errorResponse("Sign in to a family to share a link. Copy Text works without signing in.", 401);
 
-            // 1. Verify recipe exists
-            let recipe = await env.DB.prepare("SELECT id FROM recipes WHERE id = ?").bind(recipeId).first();
-            
-            if (!recipe) {
-                // Try to read body to see if client sent recipe data
-                try {
-                    const body: any = await request.json();
-                    if (body && body.id === recipeId) {
-                        const now = Date.now();
-                        // Insert recipe into DB so it can be shared
-                        await env.DB.prepare(
-                          "INSERT INTO recipes (id, family_id, name, category, is_favorite, is_archived, share_to_family, tenant_id, data, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at"
-                        ).bind(
-                          body.id, 
-                          familyId === 'public' ? 'public' : familyId, // Use 'public' or actual familyId
-                          body.name, 
-                          body.category, 
-                          0, // is_favorite
-                          0, // is_archived
-                          0, // share_to_family
-                          'global',
-                          JSON.stringify(body), 
-                          now
-                        ).run();
-                        
-                        recipe = { id: recipeId };
-                    }
-                } catch (e) {
-                    // Ignore body parse errors or empty body
-                }
-            }
-            
-            if (!recipe) {
-                return errorResponse("Recipe not found", 404);
-            }
+        const now = Date.now();
+        const owned = await env.DB.prepare(
+            "SELECT id FROM recipes WHERE id = ? AND name != 'Deleted' AND share_to_family = 1 AND (family_id = ? OR (family_id IS NULL AND tenant_id = ?))"
+        ).bind(recipeId, session.familyId, session.familyId).first();
 
-            // 2. Check if share link already exists
-            const existing = await env.DB.prepare(
-                "SELECT token FROM recipe_share_links WHERE recipe_id = ? AND revoked_at IS NULL"
-            ).bind(recipeId).first();
-
-            if (existing) {
-                return jsonResponse({ token: existing.token, recipeId });
-            }
-
-            // 3. Generate new token
-            const token = generateToken(); // Use existing helper
-            const now = Date.now();
-
+        if (!owned) {
+            // A recipe that's only on this device: keep a copy for the link, apart from the family's recipes
+            const recipe = await readJson(request);
+            if (recipe.id !== recipeId) return errorResponse("Recipe not found", 404);
+            const data = JSON.stringify(toPublicRecipe(recipe));
+            if (data.length > MAX_SHARED_LENGTH) return errorResponse("This recipe is too big to share as a link. Try Copy Text instead.", 413);
             await env.DB.prepare(
-                "INSERT INTO recipe_share_links (token, family_id, recipe_id, created_at) VALUES (?, ?, ?, ?)"
-            ).bind(token, familyId, recipeId, now).run();
-
-            return jsonResponse({ token, recipeId });
+                "INSERT INTO shared_recipes (id, family_id, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id, family_id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at"
+            ).bind(recipeId, session.familyId, data, now, now).run();
         }
 
-        return errorResponse("Method Not Allowed", 405);
+        const existing = await env.DB.prepare(
+            "SELECT token FROM recipe_share_links WHERE recipe_id = ? AND family_id = ? AND revoked_at IS NULL"
+        ).bind(recipeId, session.familyId).first();
+        if (existing) return jsonResponse({ token: existing.token, recipeId });
+
+        const token = generateToken();
+        await env.DB.prepare(
+            "INSERT INTO recipe_share_links (token, family_id, recipe_id, created_at) VALUES (?, ?, ?, ?)"
+        ).bind(token, session.familyId, recipeId, now).run();
+
+        return jsonResponse({ token, recipeId });
     } catch (e: any) {
         console.error("handleRecipeShare error:", e);
         return errorResponse(e.message || String(e), 500);
@@ -1144,7 +1180,7 @@ async function handleFamilyLinks(request: Request, env: Env) {
             "SELECT data FROM recipes WHERE is_archived = 0 AND share_to_family = 1 AND name != 'Deleted' AND (family_id = ? OR (family_id IS NULL AND tenant_id = ?))"
         ).bind(family.id, family.id).all();
         
-        const recipes = results.map((row: any) => JSON.parse(row.data));
+        const recipes = results.map((row: any) => toPublicRecipe(JSON.parse(row.data)));
         
         return jsonResponse({ familyName: family.name, recipes });
     }

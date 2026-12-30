@@ -5,6 +5,7 @@ import { X, Plus, Save, Trash2, Upload, Clipboard, Image as ImageIcon, Lightbulb
 import { v4 as uuidv4 } from 'uuid';
 import * as db from '../services/db';
 import { sanitize, isNotEmpty, isValidUrl } from '../utils/validation';
+import { prepareImage } from '../utils/image';
 import Checkbox from './Checkbox';
 import { DragDropContext, Droppable, Draggable, DropResult } from '@hello-pangea/dnd';
 
@@ -865,81 +866,33 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
   const updateNested = (parent: keyof Recipe, field: string, value: any) => setFormData(prev => ({ ...prev, [parent]: { ...prev[parent] as any, [field]: value } }));
   const getNumValue = (val: any) => (val !== undefined && val !== null) ? val : '';
   
-  const processImageFile = (file: File) => {
+  const processImageFile = async (file: File) => {
       if (isUploading) return;
       setIsUploading(true); 
-
-      const reader = new FileReader();
-      reader.onload = (event) => {
-          const img = new Image();
-          img.onload = async () => {
-              const canvas = document.createElement('canvas');
-              let width = img.width;
-              let height = img.height;
-              const MAX_SIZE = 1200; 
-              if (width > height) { if (width > MAX_SIZE) { height *= MAX_SIZE / width; width = MAX_SIZE; } } else { if (height > MAX_SIZE) { width *= MAX_SIZE / height; height = MAX_SIZE; } }
-              canvas.width = Math.round(width);
-              canvas.height = Math.round(height);
-              const ctx = canvas.getContext('2d');
-              if (ctx) { 
-                  ctx.drawImage(img, 0, 0, canvas.width, canvas.height); 
-                  
-                  canvas.toBlob((blob) => {
-                      if (blob) {
-                          pendingMainImageBlobRef.current = blob;
-                          const previewUrl = canvas.toDataURL('image/jpeg', 0.85);
-                          handleChange('image', previewUrl);
-                      }
-                      setIsUploading(false);
-                  }, 'image/jpeg', 0.85);
-              } else {
-                  setIsUploading(false);
-              }
-          };
-          img.onerror = () => setIsUploading(false);
-          img.src = event.target?.result as string;
-      };
-      reader.onerror = () => setIsUploading(false);
-      reader.readAsDataURL(file);
+      try {
+          const { blob, previewUrl } = await prepareImage(file);
+          pendingMainImageBlobRef.current = blob;
+          handleChange('image', previewUrl);
+      } catch (e: any) {
+          showToast(e.message, 'error');
+      } finally {
+          setIsUploading(false);
+      }
   };
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => { const file = e.target.files?.[0]; if (file) processImageFile(file); };
 
-  const processStepImageFile = (file: File, blockId: string, stepId: string) => {
+  const processStepImageFile = async (file: File, blockId: string, stepId: string) => {
       if (isUploading) return;
       setIsUploading(true); 
-
-      const reader = new FileReader();
-      reader.onload = (event) => {
-          const img = new Image();
-          img.onload = async () => {
-              const canvas = document.createElement('canvas');
-              let width = img.width;
-              let height = img.height;
-              const MAX_SIZE = 1200; 
-              if (width > height) { if (width > MAX_SIZE) { height *= MAX_SIZE / width; width = MAX_SIZE; } } else { if (height > MAX_SIZE) { width *= MAX_SIZE / height; height = MAX_SIZE; } }
-              canvas.width = Math.round(width);
-              canvas.height = Math.round(height);
-              const ctx = canvas.getContext('2d');
-              if (ctx) { 
-                  ctx.drawImage(img, 0, 0, canvas.width, canvas.height); 
-                  
-                  canvas.toBlob((blob) => {
-                      if (blob) {
-                          pendingStepImageBlobsRef.current.set(stepId, blob);
-                          const previewUrl = canvas.toDataURL('image/jpeg', 0.85);
-                          updateStepInBlock(blockId, stepId, 'image', previewUrl);
-                      }
-                      setIsUploading(false);
-                  }, 'image/jpeg', 0.85);
-              } else {
-                  setIsUploading(false);
-              }
-          };
-          img.onerror = () => setIsUploading(false);
-          img.src = event.target?.result as string;
-      };
-      reader.onerror = () => setIsUploading(false);
-      reader.readAsDataURL(file);
+      try {
+          const { blob, previewUrl } = await prepareImage(file);
+          pendingStepImageBlobsRef.current.set(stepId, blob);
+          updateStepInBlock(blockId, stepId, 'image', previewUrl);
+      } catch (e: any) {
+          showToast(e.message, 'error');
+      } finally {
+          setIsUploading(false);
+      }
   };
 
   const handleStepImageUpload = (e: React.ChangeEvent<HTMLInputElement>, blockId: string, stepId: string) => {

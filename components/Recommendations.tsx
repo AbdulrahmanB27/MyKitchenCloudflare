@@ -328,11 +328,11 @@ const Recommendations: React.FC<RecommendationsProps> = ({ onOpenMenu, recipes, 
                                     )}
                                     <div className="absolute top-2 right-2">
                                         {isPerfect ? (
-                                            <span className="bg-green-500 text-white text-xs font-bold px-2 py-1 rounded-full flex items-center gap-1 shadow-sm">
+                                            <span className="bg-green-700 text-white text-xs font-bold px-2 py-1 rounded-full flex items-center gap-1 shadow-sm">
                                                 <CheckCircle2 size={12} /> Ready to Cook
                                             </span>
                                         ) : (
-                                            <span className="bg-yellow-500 text-white text-xs font-bold px-2 py-1 rounded-full flex items-center gap-1 shadow-sm">
+                                            <span className="bg-yellow-300 text-black text-xs font-bold px-2 py-1 rounded-full flex items-center gap-1 shadow-sm">
                                                 <AlertCircle size={12} /> Missing 1
                                             </span>
                                         )}

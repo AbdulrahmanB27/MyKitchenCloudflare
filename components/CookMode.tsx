@@ -481,7 +481,7 @@ const CookMode: React.FC<CookModeProps> = ({ recipe, onClose, scalingFactor = 1,
                                     <CustomCheckbox checked={checkedIngredients.has(ing.id)} onChange={() => toggleIngredient(ing.id)} />
                                     <div>
                                         <span className={`text-sm block ${checkedIngredients.has(ing.id) ? 'line-through opacity-50' : ''}`}>{ing.txt}</span>
-                                        {ing.group !== 'Main' && <span className="text-[10px] uppercase text-text-muted font-bold">{ing.group}</span>}
+                                        {ing.group !== 'Main' && <span className="text-[10px] uppercase text-text-secondary font-bold">{ing.group}</span>}
                                     </div>
                                 </div>
                             ))}
@@ -512,7 +512,7 @@ const CookMode: React.FC<CookModeProps> = ({ recipe, onClose, scalingFactor = 1,
                                     <p className="text-sm text-green-900 dark:text-green-100 break-words min-w-0">{ing.sub}</p>
                                 </div>
                             ))}
-                            {swapsList.length === 0 && <p className="text-sm text-text-muted">No substitutions available.</p>}
+                            {swapsList.length === 0 && <p className="text-sm text-text-secondary">No substitutions available.</p>}
                         </div>
                     )}
                     {activeTab === 'tips' && (
@@ -523,7 +523,7 @@ const CookMode: React.FC<CookModeProps> = ({ recipe, onClose, scalingFactor = 1,
                                     <p className="text-sm whitespace-pre-wrap flex-1 min-w-0 break-words">{tip}</p>
                                 </div>
                             ))}
-                            {tipsList.length === 0 && <p className="text-sm text-text-muted">No tips for specific steps.</p>}
+                            {tipsList.length === 0 && <p className="text-sm text-text-secondary">No tips for specific steps.</p>}
                         </div>
                     )}
                 </div>
@@ -541,7 +541,7 @@ const CookMode: React.FC<CookModeProps> = ({ recipe, onClose, scalingFactor = 1,
                                 <span className="material-symbols-outlined text-6xl">check_circle</span>
                             </div>
                             <h1 className="text-3xl md:text-4xl font-bold">All Done!</h1>
-                            <p className="text-lg text-text-muted max-w-md mx-auto">You've completed this recipe. Bon appétit!</p>
+                            <p className="text-lg text-text-secondary max-w-md mx-auto">You've completed this recipe. Bon appétit!</p>
                             <button onClick={onClose} className="px-8 py-3 bg-forest-green dark:bg-accent-herb text-white dark:text-black rounded-xl font-bold text-lg hover:scale-105 transition-transform shadow-lg shadow-black/10">
                                 Exit Cook Mode
                             </button>
@@ -701,7 +701,7 @@ const CookMode: React.FC<CookModeProps> = ({ recipe, onClose, scalingFactor = 1,
 
                 <button 
                     onClick={() => isFinished ? onClose() : setCurrentStep(Math.min(allSteps.length, currentStep + 1))}
-                    className={`px-6 py-3 rounded-xl font-bold text-white dark:text-black transition-all shadow-lg flex items-center gap-2 ${isFinished ? 'bg-green-600 hover:bg-green-700' : 'bg-forest-green dark:bg-accent-herb hover:scale-105'}`}
+                    className={`px-6 py-3 rounded-xl font-bold text-white dark:text-black transition-all shadow-lg flex items-center gap-2 ${isFinished ? 'bg-green-700 hover:bg-green-800 dark:bg-green-500 dark:hover:bg-green-400' : 'bg-forest-green dark:bg-accent-herb hover:scale-105'}`}
                 >
                     <span className="hidden md:inline">{isFinished ? 'Finish' : 'Next Step'}</span>
                     <span className="material-symbols-outlined">{isFinished ? 'check' : 'arrow_forward'}</span>

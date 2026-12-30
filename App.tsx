@@ -946,7 +946,7 @@ const App: React.FC = () => {
       if (!settings.autoSync) return { icon: <RefreshCw size={10} />, text: 'Paused', color: 'text-gray-400' };
       if (!isOnline) return { icon: <CloudOff size={10} />, text: 'Offline', color: 'text-yellow-500' };
       if (pendingSyncIds.size > 0) return { icon: <Loader2 size={10} className="animate-spin" />, text: 'Syncing...', color: 'text-blue-500' };
-      return { icon: <Cloud size={10} />, text: 'Synced', color: 'text-primary' };
+      return { icon: <Cloud size={10} />, text: 'Synced', color: 'text-forest-green dark:text-accent-herb' };
   };
 
   const syncStatus = getSyncStatus();
@@ -1037,7 +1037,7 @@ const App: React.FC = () => {
             {!isSidebarCollapsed ? (
                 <div className="flex items-center justify-center overflow-hidden w-full relative h-[48px]">
                     <div 
-                        className="absolute inset-0 m-auto h-12 w-full bg-forest-green dark:bg-accent-herb transition-opacity duration-300"
+                        className="absolute inset-0 m-auto h-12 w-full bg-logo-green dark:bg-accent-herb transition-opacity duration-300"
                         style={{ 
                             WebkitMaskImage: `url('${import.meta.env.BASE_URL}script.png')`, 
                             WebkitMaskSize: 'contain', 
@@ -1075,7 +1075,7 @@ const App: React.FC = () => {
             ) : (
                 <div className="flex items-center justify-center w-full relative h-[40px]">
                     <div 
-                        className="absolute inset-0 m-auto w-10 h-10 bg-forest-green dark:bg-accent-herb transition-opacity duration-300"
+                        className="absolute inset-0 m-auto w-10 h-10 bg-logo-green dark:bg-accent-herb transition-opacity duration-300"
                         style={{ 
                             WebkitMaskImage: `url('${import.meta.env.BASE_URL}logo.png')`, 
                             WebkitMaskSize: 'contain', 
@@ -1187,7 +1187,7 @@ const App: React.FC = () => {
                                                 onClick={() => setFamilyFilter(filter as any)} 
                                                 className={`flex-1 text-xs font-bold py-1.5 rounded-md transition-colors relative z-10 ${
                                                     familyFilter === filter 
-                                                        ? 'text-white dark:text-white' 
+                                                        ? 'text-white dark:text-black' 
                                                         : 'text-text-secondary dark:text-text-secondary-dark hover:text-text-main dark:hover:text-white'
                                                 }`}
                                              >
@@ -1379,7 +1379,7 @@ const App: React.FC = () => {
                                     <div className="flex justify-between items-center gap-4">
                                         <div className="grid grid-cols-4 gap-1.5 w-full sm:flex sm:w-auto sm:gap-2">
                                             {['All', 'Entrees', 'Sides', 'Desserts'].map(cat => (
-                                                <button key={cat} onClick={() => setSelectedCategory(cat as any)} className={`px-1 sm:px-5 py-2 rounded-full text-xs sm:text-sm font-bold transition-all whitespace-nowrap flex items-center justify-center border ${selectedCategory === cat ? 'bg-forest-green dark:bg-accent-herb text-white dark:text-white border-transparent shadow-md transform scale-105' : 'bg-white dark:bg-card-dark text-text-secondary dark:text-text-secondary-dark hover:bg-gray-50 dark:hover:bg-card-hover border border-border-thin dark:border-border-dark hover:border-forest-green dark:hover:border-accent-herb'}`}>
+                                                <button key={cat} onClick={() => setSelectedCategory(cat as any)} className={`px-1 sm:px-5 py-2 rounded-full text-xs sm:text-sm font-bold transition-all whitespace-nowrap flex items-center justify-center border ${selectedCategory === cat ? 'bg-forest-green dark:bg-accent-herb text-white dark:text-black border-transparent shadow-md transform scale-105' : 'bg-white dark:bg-card-dark text-text-secondary dark:text-text-secondary-dark hover:bg-gray-50 dark:hover:bg-card-hover border border-border-thin dark:border-border-dark hover:border-forest-green dark:hover:border-accent-herb'}`}>
                                                     {cat}
                                                 </button>
                                             ))}
@@ -1390,9 +1390,9 @@ const App: React.FC = () => {
                                         {availableTags.map(tag => {
                                             const isActive = tag === 'All' ? (selectedTags.size === 0 && !filterFavorites) : (tag === 'Favorites' ? filterFavorites : selectedTags.has(tag));
                                             
-                                            let activeClass = "bg-forest-green dark:bg-accent-herb text-white dark:text-white border-forest-green dark:border-accent-herb";
+                                            let activeClass = "bg-forest-green dark:bg-accent-herb text-white dark:text-black border-forest-green dark:border-accent-herb";
                                             if (tag === 'All') {
-                                                activeClass = "bg-forest-green dark:bg-accent-herb text-white dark:text-white border-forest-green dark:border-accent-herb";
+                                                activeClass = "bg-forest-green dark:bg-accent-herb text-white dark:text-black border-forest-green dark:border-accent-herb";
                                             } else if (tag === 'Favorites') {
                                                 activeClass = "bg-forest-green dark:bg-card-dark text-white dark:text-accent-herb border-forest-green dark:border-border-dark";
                                             }
@@ -1509,7 +1509,7 @@ const App: React.FC = () => {
 
                                                 <button
                                                     onClick={() => { setEditingRecipe(null); setIsFormOpen(true); }}
-                                                    className="px-6 py-2.5 rounded-xl bg-forest-green dark:bg-accent-herb text-white font-semibold text-sm shadow-md hover:bg-forest-green/90 dark:hover:bg-herb-hover transition-all inline-flex items-center gap-2"
+                                                    className="px-6 py-2.5 rounded-xl bg-forest-green dark:bg-accent-herb text-white dark:text-black font-semibold text-sm shadow-md hover:bg-forest-green/90 dark:hover:bg-herb-hover transition-all inline-flex items-center gap-2"
                                                 >
                                                     <Plus size={18} />
                                                     Add Your First Recipe
@@ -1543,7 +1543,7 @@ const App: React.FC = () => {
                                     <Play size={28} fill="currentColor" className="group-hover:scale-110 transition-transform" />
                                 </button>
                             )}
-                            <button onClick={() => { setEditingRecipe(null); setIsFormOpen(true); }} className="size-16 bg-forest-green dark:bg-accent-herb text-white rounded-full shadow-xl hover:bg-forest-green/90 dark:hover:bg-herb-hover hover:scale-105 transition-all duration-300 group flex items-center justify-center">
+                            <button onClick={() => { setEditingRecipe(null); setIsFormOpen(true); }} className="size-16 bg-forest-green dark:bg-accent-herb text-white dark:text-black rounded-full shadow-xl hover:bg-forest-green/90 dark:hover:bg-herb-hover hover:scale-105 transition-all duration-300 group flex items-center justify-center">
                                 <Plus size={32} className="group-hover:rotate-90 transition-transform duration-300" />
                             </button>
                         </div>
@@ -1651,7 +1651,7 @@ const App: React.FC = () => {
 
       {/* Toast Notification */}
       {toast.visible && (
-          <div className={`fixed bottom-4 right-4 z-[200] px-4 py-3 rounded-lg shadow-xl text-white text-sm font-bold flex items-center gap-2 animate-in fade-in slide-in-from-bottom-4 duration-300 ${toast.type === 'error' ? 'bg-red-500' : 'bg-forest-green dark:bg-white dark:text-black'}`}>
+          <div className={`fixed bottom-4 right-4 z-[200] px-4 py-3 rounded-lg shadow-xl text-white text-sm font-bold flex items-center gap-2 animate-in fade-in slide-in-from-bottom-4 duration-300 ${toast.type === 'error' ? 'bg-red-600' : 'bg-forest-green dark:bg-white dark:text-black'}`}>
               {toast.type === 'error' ? <AlertCircle size={16} /> : <Check size={16} />}
               {toast.message}
           </div>

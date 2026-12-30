@@ -191,7 +191,7 @@ const SwipeableCard: React.FC<SwipeableCardProps> = ({
                             )}
                         </div>
                         {restaurant.location && (
-                            <div className="mt-2 flex items-center gap-1 text-text-muted text-sm font-medium">
+                            <div className="mt-2 flex items-center gap-1 text-text-secondary text-sm font-medium">
                                 <MapPin size={16} />
                                 <span className="line-clamp-1">{restaurant.location}</span>
                             </div>
@@ -213,7 +213,7 @@ const SwipeableCard: React.FC<SwipeableCardProps> = ({
                 <button onClick={() => finishVote(0)} disabled={animating} className="group pointer-events-auto relative flex items-center justify-center size-12 rounded-full bg-white dark:bg-card-dark shadow-xl hover:scale-110 active:scale-95 transition-all duration-200 -mt-4 border border-border-thin dark:border-border-dark">
                     <ArrowRight className="text-blue-400" size={24} />
                 </button>
-                <button onClick={() => finishVote(1)} disabled={animating} className="group pointer-events-auto relative flex items-center justify-center size-16 rounded-full bg-primary shadow-xl shadow-primary/30 hover:scale-110 active:scale-95 transition-all duration-200">
+                <button onClick={() => finishVote(1)} disabled={animating} className="group pointer-events-auto relative flex items-center justify-center size-16 rounded-full bg-forest-green shadow-xl shadow-forest-green/30 hover:scale-110 active:scale-95 transition-all duration-200">
                     <Heart className="text-white fill-white" size={32} />
                 </button>
             </div>
@@ -974,7 +974,7 @@ const RestaurantList: React.FC<RestaurantListProps> = ({ onOpenMenu, showToast, 
                                 <div className="flex gap-3 overflow-x-auto pb-4 pt-1 px-1 no-scrollbar items-center">
                                     <button 
                                         onClick={() => setFilterTag(null)}
-                                        className={`shrink-0 px-5 py-2 rounded-full text-sm font-bold transition-all whitespace-nowrap ${!filterTag ? 'bg-forest-green dark:bg-accent-herb text-white dark:text-white shadow-md transform scale-105' : 'bg-white dark:bg-card-dark text-text-secondary dark:text-text-secondary-dark hover:bg-gray-50 dark:hover:bg-card-hover border border-border-thin dark:border-border-dark hover:border-forest-green dark:hover:border-accent-herb'}`}
+                                        className={`shrink-0 px-5 py-2 rounded-full text-sm font-bold transition-all whitespace-nowrap ${!filterTag ? 'bg-forest-green dark:bg-accent-herb text-white dark:text-black shadow-md transform scale-105' : 'bg-white dark:bg-card-dark text-text-secondary dark:text-text-secondary-dark hover:bg-gray-50 dark:hover:bg-card-hover border border-border-thin dark:border-border-dark hover:border-forest-green dark:hover:border-accent-herb'}`}
                                     >
                                         All
                                     </button>
@@ -982,7 +982,7 @@ const RestaurantList: React.FC<RestaurantListProps> = ({ onOpenMenu, showToast, 
                                         <button 
                                             key={tag}
                                             onClick={() => setFilterTag(tag === filterTag ? null : tag)}
-                                            className={`shrink-0 px-5 py-2 rounded-full text-sm font-bold transition-all whitespace-nowrap ${tag === filterTag ? 'bg-forest-green dark:bg-accent-herb text-white dark:text-white shadow-md transform scale-105' : 'bg-white dark:bg-card-dark text-text-secondary dark:text-text-secondary-dark hover:bg-gray-50 dark:hover:bg-card-hover border border-border-thin dark:border-border-dark hover:border-forest-green dark:hover:border-accent-herb'}`}
+                                            className={`shrink-0 px-5 py-2 rounded-full text-sm font-bold transition-all whitespace-nowrap ${tag === filterTag ? 'bg-forest-green dark:bg-accent-herb text-white dark:text-black shadow-md transform scale-105' : 'bg-white dark:bg-card-dark text-text-secondary dark:text-text-secondary-dark hover:bg-gray-50 dark:hover:bg-card-hover border border-border-thin dark:border-border-dark hover:border-forest-green dark:hover:border-accent-herb'}`}
                                         >
                                             {tag}
                                         </button>
@@ -1052,12 +1052,12 @@ const RestaurantList: React.FC<RestaurantListProps> = ({ onOpenMenu, showToast, 
                             {loading && !activeSession ? (
                                 <div className="flex-1 flex flex-col items-center justify-center p-8 space-y-4 animate-in fade-in">
                                     <div className="relative">
-                                        <div className="absolute inset-0 bg-primary/20 rounded-full blur-xl animate-pulse"></div>
-                                        <Loader className="animate-spin text-primary relative z-10" size={48} />
+                                        <div className="absolute inset-0 bg-forest-green/20 rounded-full blur-xl animate-pulse"></div>
+                                        <Loader className="animate-spin text-forest-green dark:text-accent-herb relative z-10" size={48} />
                                     </div>
                                     <div className="text-center space-y-2">
                                         <h3 className="text-2xl font-bold text-text-main dark:text-white">Starting Session...</h3>
-                                        <p className="text-text-muted">Connecting to the kitchen server.</p>
+                                        <p className="text-text-secondary">Connecting to the kitchen server.</p>
                                     </div>
                                 </div>
                             ) : !activeSession ? (
@@ -1154,7 +1154,7 @@ const RestaurantList: React.FC<RestaurantListProps> = ({ onOpenMenu, showToast, 
                                                 </div>
                                                 <h2 className="text-3xl font-black text-text-main dark:text-white mb-2">Group Favorites</h2>
                                                 {showResults && !swipeFinished && (
-                                                    <button onClick={() => setShowResults(false)} className="text-primary text-sm font-bold hover:underline mt-1">
+                                                    <button onClick={() => setShowResults(false)} className="text-forest-green dark:text-accent-herb text-sm font-bold hover:underline mt-1">
                                                         Resume Swiping
                                                     </button>
                                                 )}
@@ -1273,7 +1273,7 @@ const RestaurantList: React.FC<RestaurantListProps> = ({ onOpenMenu, showToast, 
                     </button>
                     <button 
                         onClick={() => openForm()}
-                        className="size-16 bg-forest-green dark:bg-accent-herb text-white rounded-full shadow-xl flex items-center justify-center hover:bg-forest-green/90 dark:hover:bg-herb-hover hover:scale-105 transition-all duration-300 group"
+                        className="size-16 bg-forest-green dark:bg-accent-herb text-white dark:text-black rounded-full shadow-xl flex items-center justify-center hover:bg-forest-green/90 dark:hover:bg-herb-hover hover:scale-105 transition-all duration-300 group"
                         title="Add Restaurant"
                     >
                         <Plus size={32} className="group-hover:rotate-90 transition-transform duration-300" />

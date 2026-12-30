@@ -16,7 +16,8 @@ export default {
         "bg-subtle": "#ffffff", // Main and sidebar are essentially white with thin borders
         "sidebar-mint": "#ffffff", // The sidebar in the image does not have a tint 
         "border-thin": "#e5e7eb",
-        "forest-green": "#86B371", // The muted sage green from the image
+        "forest-green": "#527A3F", // Dark enough for white text on it, and for text on white (4.98 to 1)
+        "logo-green": "#86B371", // The muted sage green from the image
         
         // Dark Mode Colors
         "bg-dark": "#192019",
@@ -31,7 +32,7 @@ export default {
         // Semantic / Shared
         "text-main": "#111827",
         "text-main-dark": "#ecfdf5",
-        "text-secondary": "#6b7280",
+        "text-secondary": "var(--text-secondary)", // Changes with the theme, see index.css
         "text-secondary-dark": "#9cc09f",
         "accent-herb": "#74c464",
         "herb-hover": "#5ea550",

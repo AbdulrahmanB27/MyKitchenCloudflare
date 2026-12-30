@@ -4,7 +4,7 @@ import { Recipe, Instruction, Ingredient, Review } from '../types';
 import * as db from '../services/db';
 import { v4 as uuidv4 } from 'uuid';
 import CookMode from './CookMode';
-import { Play, Square, RotateCcw, Lightbulb, Bell, Clock, CookingPot, AlertCircle, ExternalLink, User, Share, Users, Check, X, Link as LinkIcon, FileText, Heart } from 'lucide-react';
+import { Play, Square, RotateCcw, Lightbulb, Bell, Clock, CookingPot, AlertCircle, ExternalLink, User, Share, Users, Check, X, Link as LinkIcon, FileText, Heart, UtensilsCrossed } from 'lucide-react';
 import Checkbox from './Checkbox';
 import { formatFraction } from '../utils/format';
 import { removeTimer, startTimer, useTimers } from '../services/timers';
@@ -140,6 +140,10 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
   );
 
   if (!recipe) return null;
+
+  // Without a photo, the title sits on a light background
+  const hasPhoto = !!recipe.image && !imageError;
+  const chipColors = hasPhoto ? 'bg-black/40 backdrop-blur-sm text-white' : 'bg-white dark:bg-white/10 text-text-main dark:text-white';
 
   const originalServings = recipe.servings || 1;
   const scalingFactor = (typeof currentServings === 'number' && currentServings > 0) ? (currentServings / originalServings) : 1;
@@ -299,11 +303,11 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
 
       return (
           <span>
-              <span className="font-bold text-primary dark:text-primary-dark mr-1">{formatFraction(scaledAmount)} {ing.unit}</span>
-              {secondaryText && <span className="text-text-muted dark:text-gray-400 text-sm mr-1.5 font-medium">{secondaryText}</span>}
+              <span className="font-bold text-forest-green dark:text-accent-herb mr-1">{formatFraction(scaledAmount)} {ing.unit}</span>
+              {secondaryText && <span className="text-text-secondary text-sm mr-1.5 font-medium">{secondaryText}</span>}
               <span className="text-text-main dark:text-gray-200">{ing.item}</span>
-              {ing.notes && <span className="text-text-muted text-sm italic ml-1">({ing.notes})</span>}
-              {ing.substitution && <span className="text-text-muted text-sm ml-2 bg-gray-100 dark:bg-white/10 px-1.5 py-0.5 rounded">Sub: {ing.substitution}</span>}
+              {ing.notes && <span className="text-text-secondary text-sm italic ml-1">({ing.notes})</span>}
+              {ing.substitution && <span className="text-text-secondary text-sm ml-2 bg-gray-100 dark:bg-white/10 px-1.5 py-0.5 rounded">Sub: {ing.substitution}</span>}
               {ing.optional && <span className="text-blue-500 text-[10px] font-bold uppercase ml-2 bg-blue-50 dark:bg-blue-900/10 px-1.5 py-0.5 rounded">Optional</span>}
           </span>
       );
@@ -535,8 +539,8 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
                 
                 {/* Hero Image */}
                 <div className="w-full">
-                    <div className="relative group overflow-hidden rounded-2xl min-h-[300px] md:min-h-[400px] shadow-lg bg-gray-100 dark:bg-gray-900">
-                        {recipe.image && !imageError ? (
+                    <div className={`relative group overflow-hidden rounded-2xl shadow-lg bg-gray-100 dark:bg-card-dark ${hasPhoto ? 'min-h-[300px] md:min-h-[400px]' : 'min-h-[220px] flex flex-col justify-end border border-border-thin dark:border-border-dark'}`}>
+                        {hasPhoto ? (
                             <>
                                 <img 
                                     src={db.resolveImageUrl(recipe.image)} 
@@ -545,19 +549,16 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
                                     referrerPolicy="no-referrer"
                                     onError={() => setImageError(true)}
                                 />
-                                <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent pointer-events-none"></div>
+                                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent pointer-events-none"></div>
                             </>
                         ) : (
-                            <div className="absolute inset-0 flex flex-col items-center justify-center text-gray-400 dark:text-gray-500 bg-gray-100 dark:bg-gray-900 border border-border-thin dark:border-border-dark">
-                                <span className="material-symbols-outlined text-[64px]">restaurant_menu</span>
-                                <span className="mt-2 text-sm font-medium opacity-50 uppercase tracking-widest">{recipe.category}</span>
-                            </div>
+                            <UtensilsCrossed size={48} strokeWidth={1.5} className="m-6 md:m-8 mb-0 md:mb-0 text-gray-400 dark:text-gray-500" />
                         )}
                         
-                        <div className="absolute inset-x-0 bottom-0 flex flex-col p-6 md:p-8 gap-2 z-10">
-                            <div className="flex gap-2 mb-1">
+                        <div className={`flex flex-col p-6 md:p-8 gap-2 z-10 ${hasPhoto ? 'absolute inset-x-0 bottom-0' : ''}`}>
+                            <div className="flex flex-wrap gap-2 mb-1">
                                 {availableSessions.length > 1 && recipe.shareToFamily && (
-                                    <span className="px-2 py-1 rounded bg-primary/80 backdrop-blur-sm text-xs font-semibold text-white uppercase tracking-wider flex items-center gap-1">
+                                    <span className="px-2 py-1 rounded bg-forest-green/80 backdrop-blur-sm text-xs font-semibold text-white uppercase tracking-wider flex items-center gap-1">
                                         <Users size={12} />
                                         {mergedTenantIds && mergedTenantIds.length > 0 
                                             ? mergedTenantIds.map(tid => availableSessions.find(s => s.id === tid)?.name || 'Unknown').join(', ')
@@ -567,19 +568,19 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
                                         }
                                     </span>
                                 )}
-                                <span className="px-2 py-1 rounded bg-white/20 backdrop-blur-sm text-xs font-semibold text-white uppercase tracking-wider">{recipe.category}</span>
+                                <span className={`${chipColors} px-2 py-1 rounded text-xs font-semibold uppercase tracking-wider`}>{recipe.category}</span>
                                 {recipe.tags.slice(0, 3).map(tag => (
-                                    <span key={tag} className="px-2 py-1 rounded bg-white/20 backdrop-blur-sm text-xs font-semibold text-white uppercase tracking-wider">{tag}</span>
+                                    <span key={tag} className={`${chipColors} px-2 py-1 rounded text-xs font-semibold uppercase tracking-wider`}>{tag}</span>
                                 ))}
                                 {recipe.archived && (
-                                    <span className="px-2 py-1 rounded bg-white/20 backdrop-blur-sm text-xs font-semibold text-white uppercase tracking-wider flex items-center gap-1">
+                                    <span className={`${chipColors} px-2 py-1 rounded text-xs font-semibold uppercase tracking-wider flex items-center gap-1`}>
                                         <span className="material-symbols-outlined text-[14px]">archive</span> Archived
                                     </span>
                                 )}
                             </div>
-                            <h1 className="text-white text-3xl md:text-5xl font-bold font-display leading-tight drop-shadow-sm">{recipe.name}</h1>
-                            <div className="flex items-center gap-2 text-white/90 text-sm">
-                                <div className="flex text-yellow-400">
+                            <h1 className={`${hasPhoto ? 'text-white drop-shadow-sm' : 'text-text-main dark:text-white'} text-3xl md:text-5xl font-bold font-display leading-tight`}>{recipe.name}</h1>
+                            <div className={`flex items-center gap-2 text-sm ${hasPhoto ? 'text-white' : 'text-text-main dark:text-white'}`}>
+                                <div className={`flex ${hasPhoto ? 'text-yellow-400' : 'text-yellow-600 dark:text-yellow-400'}`}>
                                     {[1,2,3,4,5].map(i => (
                                         <span key={i} className="material-symbols-outlined text-[18px]" style={{ fontVariationSettings: `'FILL' ${i <= Math.round(visualStars) ? 1 : 0}` }}>star</span>
                                     ))}
@@ -588,7 +589,7 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
                                     {avgRating > 0 ? `${avgRating.toFixed(1)}/10 (${reviewCount})` : 'No ratings'}
                                 </span>
                             </div>
-                            <p className="text-gray-200 text-sm md:text-base max-w-2xl line-clamp-2 mt-2">{recipe.description}</p>
+                            <p className={`${hasPhoto ? 'text-gray-100' : 'text-text-main dark:text-gray-200'} text-sm md:text-base max-w-2xl line-clamp-2 mt-2`}>{recipe.description}</p>
                         </div>
                     </div>
                 </div>

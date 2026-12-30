@@ -64,7 +64,7 @@ const DeleteConfirmationModal: React.FC<DeleteConfirmationModalProps> = ({ itemN
   const isAllSelected = allValidIds.every(id => selectedIds.has(id));
 
   return (
-    <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-background-dark/80 backdrop-blur-sm animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-bg-dark/80 backdrop-blur-sm animate-in fade-in duration-200">
       <div className="bg-white dark:bg-card-dark rounded-2xl shadow-xl w-full max-w-md border border-border-thin dark:border-border-dark overflow-hidden flex flex-col">
         <div className="p-6">
             <div className="flex items-start gap-4 mb-4">
@@ -137,7 +137,7 @@ const DeleteConfirmationModal: React.FC<DeleteConfirmationModalProps> = ({ itemN
             <button 
                 onClick={handleConfirm} 
                 disabled={selectedIds.size === 0}
-                className="px-4 py-2 bg-red-500 hover:bg-red-600 text-white text-sm font-bold rounded-lg shadow-sm disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center gap-2"
+                className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-sm font-bold rounded-lg shadow-sm disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center gap-2"
             >
                 <span>Delete</span>
                 {selectedIds.size > 1 && <span className="bg-black/20 px-1.5 py-0.5 rounded text-xs">{selectedIds.size}</span>}

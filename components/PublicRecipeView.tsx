@@ -21,6 +21,7 @@ const PublicRecipeView: React.FC<PublicRecipeViewProps> = ({ recipeId, recipe: l
     const [currentServings, setCurrentServings] = useState<number>(loadedRecipe?.servings || 1);
     const [isCookMode, setIsCookMode] = useState(false);
     const [showShareModal, setShowShareModal] = useState(false);
+    const [imageError, setImageError] = useState(false);
     const [checkedIngredients, setCheckedIngredients] = useState<Set<number>>(new Set());
 
     const [toast, setToast] = useState<{ message: string, visible: boolean }>({ message: '', visible: false });
@@ -227,7 +228,7 @@ const PublicRecipeView: React.FC<PublicRecipeViewProps> = ({ recipeId, recipe: l
         setCheckedIngredients(new Set());
     };
 
-    if (loading) return <div className="flex items-center justify-center h-screen text-primary font-bold">Loading...</div>;
+    if (loading) return <div className="flex items-center justify-center h-screen text-forest-green dark:text-accent-herb font-bold">Loading...</div>;
     if (error || !recipe) return (
         <div className="flex flex-col items-center justify-center gap-4 h-screen p-8 text-center bg-bg-white dark:bg-bg-dark">
             <h1 className="text-xl font-bold text-text-main dark:text-white">Recipe not available</h1>
@@ -236,6 +237,7 @@ const PublicRecipeView: React.FC<PublicRecipeViewProps> = ({ recipeId, recipe: l
         </div>
     );
 
+    const hasPhoto = !!recipe.image && !imageError;
     const originalServings = recipe.servings || 1;
     const scalingFactor = currentServings / originalServings;
 
@@ -292,16 +294,25 @@ const PublicRecipeView: React.FC<PublicRecipeViewProps> = ({ recipeId, recipe: l
                     
                     {/* Hero */}
                     <div className="w-full">
-                        <div 
-                            className="bg-cover bg-center flex flex-col justify-end overflow-hidden rounded-2xl min-h-[300px] md:min-h-[400px] shadow-lg relative bg-bg-subtle dark:bg-white/10" 
-                            style={{ backgroundImage: `linear-gradient(0deg, rgba(0, 0, 0, 0.7) 0%, rgba(0, 0, 0, 0) 50%), url("${db.resolveImageUrl(recipe.image || '')}")` }}
-                        >
+                        <div className={`flex flex-col justify-end overflow-hidden rounded-2xl shadow-lg relative bg-gray-100 dark:bg-card-dark ${hasPhoto ? 'min-h-[300px] md:min-h-[400px]' : 'border border-border-thin dark:border-border-dark'}`}>
+                            {hasPhoto && (
+                                <>
+                                    <img
+                                        src={db.resolveImageUrl(recipe.image)}
+                                        alt={recipe.name}
+                                        className="absolute inset-0 w-full h-full object-cover"
+                                        referrerPolicy="no-referrer"
+                                        onError={() => setImageError(true)}
+                                    />
+                                    <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent pointer-events-none"></div>
+                                </>
+                            )}
                             <div className="flex flex-col p-6 md:p-8 gap-2 z-10">
                                 <div className="flex gap-2 mb-1">
-                                    <span className="px-2 py-1 rounded bg-white/20 backdrop-blur-sm text-xs font-semibold text-white uppercase tracking-wider">{recipe.category}</span>
+                                    <span className={`px-2 py-1 rounded text-xs font-semibold uppercase tracking-wider ${hasPhoto ? 'bg-black/40 backdrop-blur-sm text-white' : 'bg-white dark:bg-white/10 text-text-main dark:text-white'}`}>{recipe.category}</span>
                                 </div>
-                                <h1 className="text-white text-3xl md:text-5xl font-bold font-display leading-tight drop-shadow-sm">{recipe.name}</h1>
-                                <p className="text-gray-200 text-sm md:text-base max-w-2xl line-clamp-2 mt-2">{recipe.description}</p>
+                                <h1 className={`${hasPhoto ? 'text-white drop-shadow-sm' : 'text-text-main dark:text-white'} text-3xl md:text-5xl font-bold font-display leading-tight`}>{recipe.name}</h1>
+                                <p className={`${hasPhoto ? 'text-gray-100' : 'text-text-main dark:text-gray-200'} text-sm md:text-base max-w-2xl line-clamp-2 mt-2`}>{recipe.description}</p>
                             </div>
                         </div>
                     </div>
@@ -463,7 +474,7 @@ const PublicRecipeView: React.FC<PublicRecipeViewProps> = ({ recipeId, recipe: l
 
             {/* Share Modal */}
             {showShareModal && (
-                <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-background-dark/80 backdrop-blur-sm animate-in fade-in" onClick={() => setShowShareModal(false)}>
+                <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-bg-dark/80 backdrop-blur-sm animate-in fade-in" onClick={() => setShowShareModal(false)}>
                     <div className="bg-white dark:bg-card-dark rounded-2xl shadow-xl w-full max-w-sm overflow-hidden animate-in zoom-in-95 duration-200" onClick={e => e.stopPropagation()}>
                         <div className="p-4 border-b border-border-thin dark:border-border-dark flex justify-between items-center bg-bg-subtle dark:bg-bg-dark">
                             <h3 className="font-bold text-lg flex items-center gap-2 text-text-main dark:text-white">

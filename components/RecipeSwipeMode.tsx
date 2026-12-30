@@ -174,7 +174,7 @@ const SwipeableRecipeCard = React.forwardRef<{ triggerVote: (val: number) => voi
                                         </span>
                                     ))}
                                     {recipe.ingredients.length > 5 && (
-                                        <span className="px-2 py-0.5 bg-bg-subtle dark:bg-white/5 rounded text-[10px] font-medium text-text-muted">
+                                        <span className="px-2 py-0.5 bg-bg-subtle dark:bg-white/5 rounded text-[10px] font-medium text-text-secondary">
                                             +{recipe.ingredients.length - 5} more
                                         </span>
                                     )}

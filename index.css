@@ -2,6 +2,13 @@
 @config "./tailwind.config.js";
 
 @layer base {
+  :root {
+    --text-secondary: #6b7280;
+  }
+  .dark {
+    --text-secondary: #9cc09f;
+  }
+
   body {
     @apply bg-bg-white text-text-main dark:bg-bg-dark dark:text-text-main-dark transition-colors duration-300 min-h-screen;
   }

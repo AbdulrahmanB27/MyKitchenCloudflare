@@ -34,6 +34,14 @@ self.addEventListener('activate', (e) => {
   );
 });
 
+// Tapping "Timer done!" brings the app back to the front
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  e.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => windows[0] ? windows[0].focus() : self.clients.openWindow('/'))
+  );
+});
+
 self.addEventListener('fetch', (e) => {
   e.respondWith(
     caches.match(e.request, { ignoreSearch: true }).then((res) => {

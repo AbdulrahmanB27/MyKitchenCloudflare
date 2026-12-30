@@ -7,7 +7,8 @@ import CookMode from './CookMode';
 import { Play, Square, RotateCcw, Lightbulb, Bell, Clock, CookingPot, AlertCircle, ExternalLink, User, Share, Users, Check, X, Link as LinkIcon, FileText, Heart } from 'lucide-react';
 import Checkbox from './Checkbox';
 import { formatFraction } from '../utils/format';
-import { syncTimerNotification, cancelTimerNotification, requestTimerNotificationPermission, notifyTimerFinished } from '../services/timerNotification';
+import { removeTimer, startTimer, useTimers } from '../services/timers';
+import { formatMinutes, formatTimer, getShownSeconds, isDone } from '../utils/timers';
 
 interface RecipeDetailProps {
   recipeId: string;
@@ -21,12 +22,6 @@ interface RecipeDetailProps {
   showAlert?: (title: string, message: string, onConfirm?: () => void) => void;
   showConfirm?: (title: string, message: string, onConfirm: () => void, onCancel?: () => void) => void;
   enableExperimentalVoice?: boolean;
-}
-
-interface ActiveTimer {
-    startTime: number;
-    duration: number;
-    notified: boolean;
 }
 
 const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, onClose, isCookMode, setIsCookMode, onEdit, onRefreshList, showToast, showAlert, showConfirm, enableExperimentalVoice }) => {
@@ -43,10 +38,8 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
   const [isShareOpen, setIsShareOpen] = useState(false);
   const [availableSessions, setAvailableSessions] = useState<any[]>([]);
 
-  // Stopwatch Timers State: Map of step.id -> Timer Data
-  const [activeTimers, setActiveTimers] = useState<{ [key: string]: ActiveTimer }>({});
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  
+  const { timers, now } = useTimers();
+
   const [imageError, setImageError] = useState(false);
 
   useEffect(() => {
@@ -63,59 +56,12 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
         }
     };
     loadData();
-    
-    // Init audio for timers
-    audioRef.current = new Audio('https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3');
   }, [recipeId]);
 
   useEffect(() => {
     if (recipe) {
       setCurrentServings(recipe.servings || 1);
     }
-  }, [recipe]);
-
-  // Stopwatch Logic
-  // We use a state update to force re-render every second, but the source of truth is startTime
-  const [now, setNow] = useState(Date.now());
-
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setNow(Date.now());
-      
-      setActiveTimers(prev => {
-        const next = { ...prev };
-        let hasChanges = false;
-        const currentTime = Date.now();
-        
-        Object.keys(next).forEach(key => {
-            const timer = next[key];
-            const elapsed = Math.floor((currentTime - timer.startTime) / 1000);
-            const remaining = Math.max(0, timer.duration - elapsed);
-
-            // Sync persistent mobile notification
-            syncTimerNotification({
-                timerId: `step-${key}`,
-                recipeTitle: recipe?.name || 'Recipe',
-                stepName: `Timer (${Math.ceil(timer.duration / 60)} min)`,
-                remainingSeconds: remaining,
-                totalSeconds: timer.duration,
-                isRunning: remaining > 0
-            });
-
-            // Check for notification trigger (once)
-            if (timer.duration > 0 && elapsed >= timer.duration && !timer.notified) {
-                audioRef.current?.play().catch(() => {});
-                notifyTimerFinished(recipe?.name || 'Recipe Timer Done');
-                timer.notified = true;
-                hasChanges = true;
-            }
-        });
-        
-        return hasChanges ? next : prev;
-      });
-    }, 1000);
-
-    return () => clearInterval(interval);
   }, [recipe]);
 
   // Escape key listener for modals
@@ -434,32 +380,11 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
       setIsRatingOpen(false);
   };
 
-  const toggleTimer = (stepId: string, minutes: number) => {
-      requestTimerNotificationPermission();
-      const timerKey = `step-${stepId}`;
-
-      setActiveTimers(prev => {
-          const next = { ...prev };
-          if (next[stepId] !== undefined) {
-              // Stop/Remove timer
-              delete next[stepId];
-              cancelTimerNotification(timerKey);
-          } else {
-              // Start timer
-              next[stepId] = {
-                  startTime: Date.now(),
-                  duration: minutes * 60,
-                  notified: false
-              };
-          }
-          return next;
-      });
-  };
-
-  const formatTime = (seconds: number) => {
-      const m = Math.floor(seconds / 60);
-      const s = seconds % 60;
-      return `${m}:${s.toString().padStart(2, '0')}`;
+  // The same timer as in cook mode, so it carries on there
+  const toggleTimer = (stepId: string, minutes: number, label: string) => {
+      const id = `${recipe.id}:${stepId}`;
+      if (timers.some(t => t.id === id && t.startedAt !== null)) removeTimer(id);
+      else startTimer({ id, recipeId: recipe.id, title: recipe.name, label, countsDown: true, duration: minutes * 60 });
   };
 
   const formatRange = (min?: number, max?: number) => {
@@ -859,12 +784,10 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
                                                 if (!optional) {
                                                     globalStepCounter++;
                                                 }
+                                                const globalStepNumber = globalStepCounter;
                                                 
-                                                const timerData = activeTimers[stepId];
-                                                const isRunning = timerData !== undefined;
-                                                const elapsed = isRunning ? Math.floor((now - timerData.startTime) / 1000) : 0;
-                                                const target = timerData?.duration || 0;
-                                                const isOvertime = target > 0 && elapsed >= target;
+                                                const timer = timers.find(t => t.id === `${recipe.id}:${stepId}` && t.startedAt !== null);
+                                                const isRinging = !!timer && isDone(timer, now);
 
                                                 return (
                                                     <div key={idx} className="flex gap-4 relative group">
@@ -904,27 +827,26 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
                                                                     <img src={db.resolveImageUrl(stepImage)} alt="Step image" className="w-full h-auto object-cover max-h-[300px]" referrerPolicy="no-referrer" />
                                                                 </div>
                                                             )}
-                                                            {timerDuration !== undefined && timerDuration !== null && (
+                                                            {!!timerDuration && (
                                                                 <button 
-                                                                    onClick={() => toggleTimer(stepId, timerDuration)}
-                                                                    className={`inline-flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-bold w-fit transition-all no-print ${
-                                                                        isRunning 
-                                                                            ? isOvertime
+                                                                    onClick={() => toggleTimer(stepId, timerDuration, title || `Step ${globalStepNumber}`)}
+                                                                    className={`inline-flex items-center gap-2 px-3 py-2 min-h-11 rounded-lg text-sm font-bold w-fit transition-all no-print ${
+                                                                        timer 
+                                                                            ? isRinging
                                                                                 ? 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400 animate-pulse'
                                                                                 : 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400' 
                                                                             : 'bg-forest-green/5 text-forest-green hover:bg-forest-green/10 dark:bg-accent-herb/10 dark:text-accent-herb dark:hover:bg-accent-herb/20'
                                                                     }`}
                                                                 >
-                                                                    {isRunning ? (
+                                                                    {timer ? (
                                                                         <>
-                                                                            {isOvertime ? <Bell size={16} /> : <Square size={16} fill="currentColor" />}
-                                                                            <span>{formatTime(elapsed)}</span>
-                                                                            <span className="opacity-70 font-normal">/ {formatTime(target)}</span>
+                                                                            {isRinging ? <Bell size={16} /> : <Square size={16} fill="currentColor" />}
+                                                                            <span>{isRinging ? 'Timer done. Tap to stop.' : `Stop ${formatTimer(getShownSeconds(timer, now))}`}</span>
                                                                         </>
                                                                     ) : (
                                                                         <>
                                                                             <Clock size={16} />
-                                                                            Start Stopwatch (Target: {timerDuration}m)
+                                                                            Start timer ({formatMinutes(timerDuration)})
                                                                         </>
                                                                     )}
                                                                 </button>

@@ -1,5 +1,6 @@
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { Capacitor } from '@capacitor/core';
+import { KitchenTimer, getRingTime } from '../utils/timers';
 
 // Safe integer ID converter from string
 export const hashStringToId = (str: string): number => {
@@ -11,10 +12,12 @@ export const hashStringToId = (str: string): number => {
     return Math.abs(hash) % 2000000000;
 };
 
-const formatTime = (seconds: number) => {
-    const m = Math.floor(seconds / 60);
-    const s = seconds % 60;
-    return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+// The installed app shows a running timer and rings through the system, even when the app is closed.
+// A web page can only do that while it's open, so there it just announces the end.
+const isNative = () => Capacitor.isNativePlatform();
+const nativeIds = (timerId: string) => {
+    const running = hashStringToId(timerId);
+    return { running, finished: running + 1000000 };
 };
 
 let channelCreated = false;
@@ -23,7 +26,7 @@ let channelCreated = false;
  * Initialize Android notification channel for timers
  */
 export const initTimerNotificationChannel = async () => {
-    if (Capacitor.isNativePlatform() && !channelCreated) {
+    if (isNative() && !channelCreated) {
         try {
             await LocalNotifications.createChannel({
                 id: 'kitchen-timers',
@@ -46,7 +49,7 @@ export const initTimerNotificationChannel = async () => {
  */
 export const requestTimerNotificationPermission = async (): Promise<boolean> => {
     try {
-        if (Capacitor.isNativePlatform()) {
+        if (isNative()) {
             await initTimerNotificationChannel();
             const perm = await LocalNotifications.checkPermissions();
             if (perm.display !== 'granted') {
@@ -67,162 +70,79 @@ export const requestTimerNotificationPermission = async (): Promise<boolean> => 
     return false;
 };
 
-// Store active web notifications for fallback
-const activeWebNotifications: Record<string, Notification> = {};
-const scheduledWebTimeouts: Record<string, number> = {};
-
 /**
- * Sync active timer with system notifications (Capacitor Native / Web)
- * Displays ongoing countdown in notification bar + schedules completion alert.
+ * In the installed app: show that a timer is running, and have the system ring when it ends
  */
-export const syncTimerNotification = async (params: {
-    timerId: string;
-    recipeTitle?: string;
-    stepName?: string;
-    remainingSeconds: number;
-    totalSeconds?: number;
-    isRunning: boolean;
-}) => {
-    const { timerId, recipeTitle = 'MyKitchen Timer', stepName, remainingSeconds, isRunning } = params;
-    const numId = hashStringToId(timerId);
-    const completionId = numId + 1000000;
-
-    // If timer stopped or finished, cancel notifications
-    if (!isRunning || remainingSeconds <= 0) {
-        await cancelTimerNotification(timerId);
-        return;
-    }
-
-    const timeStr = formatTime(remainingSeconds);
-    const titleText = `⏱️ ${timeStr} - ${recipeTitle}`;
-    const bodyText = stepName ? `Step: ${stepName}` : `Active cooking timer (${timeStr} left)`;
-
-    if (Capacitor.isNativePlatform()) {
-        try {
-            await initTimerNotificationChannel();
-            
-            // 1. Update persistent ongoing notification for Android & iOS Lock Screen
-            await LocalNotifications.schedule({
-                notifications: [
-                    {
-                        id: numId,
-                        title: titleText,
-                        body: bodyText,
-                        channelId: 'kitchen-timers',
-                        ongoing: true, // Android persistent notification
-                        autoCancel: false,
-                        extra: { timerId, remainingSeconds }
-                    }
-                ]
-            });
-
-            // 2. Schedule completion alert at target exact timestamp so it rings even if app is backgrounded/closed
-            const targetTime = new Date(Date.now() + remainingSeconds * 1000);
-            await LocalNotifications.schedule({
-                notifications: [
-                    {
-                        id: completionId,
-                        title: `🔔 Timer Done! (${recipeTitle})`,
-                        body: stepName ? `Step completed: ${stepName}` : 'Your cooking timer has finished!',
-                        channelId: 'kitchen-timers',
-                        schedule: { at: targetTime },
-                        sound: 'beep.wav',
-                        actionTypeId: 'TIMER_FINISHED',
-                        extra: { timerId, completed: true }
-                    }
-                ]
-            });
-        } catch (e) {
-            console.warn('Capacitor LocalNotification error:', e);
-        }
-    } else if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
-        try {
-            // Update Web Notification (with tag so it replaces previous notification without stacking)
-            const notif = new Notification(titleText, {
-                body: bodyText,
-                tag: `timer-${timerId}`,
-                silent: true
-            });
-            activeWebNotifications[timerId] = notif;
-
-            // Clear old scheduled web completion timeout
-            if (scheduledWebTimeouts[timerId]) {
-                window.clearTimeout(scheduledWebTimeouts[timerId]);
-            }
-
-            // Schedule web completion alert
-            scheduledWebTimeouts[timerId] = window.setTimeout(() => {
-                if (navigator.vibrate) {
-                    navigator.vibrate([300, 150, 300, 150, 500]);
+export const showRunningTimer = async (timer: KitchenTimer) => {
+    const ringTime = getRingTime(timer);
+    if (!isNative() || ringTime === null) return;
+    const ids = nativeIds(timer.id);
+    const at = new Date(ringTime);
+    try {
+        await initTimerNotificationChannel();
+        await LocalNotifications.cancel({ notifications: [{ id: ids.finished }] });
+        await LocalNotifications.schedule({
+            notifications: [
+                {
+                    id: ids.running,
+                    title: `⏱️ ${timer.title}`,
+                    body: `${timer.label} rings at ${at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`,
+                    channelId: 'kitchen-timers',
+                    ongoing: true, // Android persistent notification
+                    autoCancel: false,
+                    extra: { timerId: timer.id }
+                },
+                {
+                    id: ids.finished,
+                    title: '🔔 Timer done!',
+                    body: `${timer.title}: ${timer.label}`,
+                    channelId: 'kitchen-timers',
+                    schedule: { at },
+                    sound: 'beep.wav',
+                    actionTypeId: 'TIMER_FINISHED',
+                    extra: { timerId: timer.id, completed: true }
                 }
-                new Notification(`🔔 Timer Finished!`, {
-                    body: `${recipeTitle} - ${stepName || 'Step completed!'}`,
-                    tag: `timer-finish-${timerId}`,
-                    requireInteraction: true
-                });
-            }, remainingSeconds * 1000);
-        } catch (e) {
-            console.warn('Web notification error:', e);
-        }
+            ]
+        });
+    } catch (e) {
+        console.warn('Capacitor LocalNotification error:', e);
     }
 };
 
 /**
- * Cancel timer notification and any scheduled completion alarm
+ * Take down a timer's notifications and its scheduled ring
  */
 export const cancelTimerNotification = async (timerId: string) => {
-    const numId = hashStringToId(timerId);
-    const completionId = numId + 1000000;
-
-    if (Capacitor.isNativePlatform()) {
-        try {
-            await LocalNotifications.cancel({
-                notifications: [{ id: numId }, { id: completionId }]
-            });
-        } catch (e) {
-            console.warn('Capacitor cancel error:', e);
-        }
-    }
-
-    if (activeWebNotifications[timerId]) {
-        try {
-            activeWebNotifications[timerId].close();
-        } catch (e) {}
-        delete activeWebNotifications[timerId];
-    }
-
-    if (scheduledWebTimeouts[timerId]) {
-        window.clearTimeout(scheduledWebTimeouts[timerId]);
-        delete scheduledWebTimeouts[timerId];
+    if (!isNative()) return;
+    const ids = nativeIds(timerId);
+    try {
+        await LocalNotifications.cancel({ notifications: [{ id: ids.running }, { id: ids.finished }] });
+    } catch (e) {
+        console.warn('Capacitor cancel error:', e);
     }
 };
 
 /**
- * Send an immediate alert notification on timer completion
+ * Announce that a timer ended
  */
-export const notifyTimerFinished = async (recipeTitle: string, stepName?: string) => {
-    if (Capacitor.isNativePlatform()) {
-        try {
-            await LocalNotifications.schedule({
-                notifications: [
-                    {
-                        id: Math.floor(Math.random() * 1000000),
-                        title: `🔔 Timer Done!`,
-                        body: `${recipeTitle}${stepName ? `: ${stepName}` : ''}`,
-                        channelId: 'kitchen-timers',
-                        sound: 'beep.wav'
-                    }
-                ]
-            });
-        } catch (e) {}
-    } else if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
-        new Notification(`🔔 Timer Finished!`, {
-            body: `${recipeTitle}${stepName ? `: ${stepName}` : ''}`,
-            requireInteraction: true
-        });
-    }
+export const notifyTimerFinished = async (timer: KitchenTimer) => {
+    if (typeof navigator !== 'undefined' && navigator.vibrate) navigator.vibrate([300, 150, 300, 150, 500]);
 
-    if (typeof navigator !== 'undefined' && navigator.vibrate) {
-        navigator.vibrate([300, 150, 300, 150, 500]);
+    if (isNative()) {
+        // The system already rang. Only the "running" notification is left to remove.
+        LocalNotifications.cancel({ notifications: [{ id: nativeIds(timer.id).running }] }).catch(() => {});
+        return;
+    }
+    if (typeof window === 'undefined' || !('Notification' in window) || Notification.permission !== 'granted') return;
+
+    const title = '🔔 Timer done!';
+    const options = { body: `${timer.title}: ${timer.label}`, tag: `timer-${timer.id}`, requireInteraction: true };
+    try {
+        // Android browsers only allow notifications that go through the service worker
+        const registration = await navigator.serviceWorker?.getRegistration();
+        if (registration?.active) await registration.showNotification(title, options);
+        else new Notification(title, options);
+    } catch (e) {
+        console.warn('Web notification error:', e);
     }
 };

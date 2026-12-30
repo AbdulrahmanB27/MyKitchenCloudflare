@@ -26,6 +26,8 @@ import SettingsModal from './components/SettingsModal';
 import RecipeSwipeMode from './components/RecipeSwipeMode';
 import Checkbox from './components/Checkbox';
 import MissingIngredientsBanner from './components/MissingIngredientsBanner';
+import TimerBar from './components/TimerBar';
+import { KitchenTimer } from './utils/timers';
 
 const getRecipeSignature = (r: Recipe) => {
     if (!r) return "";
@@ -333,6 +335,14 @@ const App: React.FC = () => {
       window.addEventListener('popstate', handlePopState);
       return () => window.removeEventListener('popstate', handlePopState);
   }, []);
+
+  // Tapping a running timer opens its recipe in cook mode
+  const openTimer = (timer: KitchenTimer) => {
+      const recipe = recipes.find(r => r.id === timer.recipeId || r.mergedIds?.includes(timer.recipeId!));
+      if (!recipe) return;
+      setActiveRecipeId(recipe.id);
+      setIsCookMode(true);
+  };
 
   const loadData = async () => {
     try {
@@ -1521,6 +1531,8 @@ const App: React.FC = () => {
             </>
         )}
 
+        {/* Cook mode shows its own */}
+        {!(isCookMode && activeRecipeId) && <TimerBar onOpen={openTimer} />}
       </main>
 
       {(isFormOpen || editingRecipe) && (

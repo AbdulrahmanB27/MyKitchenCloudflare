@@ -1,10 +1,12 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { Recipe, Instruction, Ingredient } from '../types';
-import { Lightbulb, Edit, Save, Timer, Play, Pause, RotateCcw, Plus, ChevronUp, ChevronDown, Bell, Square, CookingPot, Mic, MicOff } from 'lucide-react';
+import { Lightbulb, Edit, Save, Timer, Play, Pause, RotateCcw, ChevronUp, ChevronDown, Bell, CookingPot, Mic, MicOff } from 'lucide-react';
 import { formatFraction } from '../utils/format';
 import * as db from '../services/db';
-import { syncTimerNotification, cancelTimerNotification, requestTimerNotificationPermission, notifyTimerFinished } from '../services/timerNotification';
+import { addTime, getTimers, pauseTimer, removeTimer, startTimer, TimerSpec, useTimers } from '../services/timers';
+import { formatTimer, getRingTime, getShownSeconds, isDone, parseDurationSeconds } from '../utils/timers';
+import TimerBar from './TimerBar';
 import Checkbox from './Checkbox';
 
 interface CookModeProps {
@@ -29,15 +31,7 @@ const CookMode: React.FC<CookModeProps> = ({ recipe, onClose, scalingFactor = 1,
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [checkedIngredients, setCheckedIngredients] = useState<Set<string>>(new Set());
   
-  // Main Timer State (Unified Countdown/Stopwatch)
-  const [timerSeconds, setTimerSeconds] = useState(0);
-  const [isTimerRunning, setIsTimerRunning] = useState(false);
-  const [isCountdown, setIsCountdown] = useState(false);
-  const [timerTarget, setTimerTarget] = useState<number | null>(null); // Original duration for reset (countdown) OR target for alert (stopwatch)
-  const [hasAlerted, setHasAlerted] = useState(false);
-  
-  // Manual User Timers (Separate from main step timer)
-  const [manualTimers, setManualTimers] = useState<{id: number, label: string, timeLeft: number, running: boolean}[]>([]);
+  const { timers, now } = useTimers();
 
   // User Notes/Mistakes (Stored locally)
   const [userNotes, setUserNotes] = useState<Record<string, string>>({});
@@ -61,7 +55,7 @@ const CookMode: React.FC<CookModeProps> = ({ recipe, onClose, scalingFactor = 1,
   const getStepTimer = (inst: string | Instruction) => typeof inst === 'string' ? null : inst.timer;
   const getStepTip = (inst: string | Instruction) => typeof inst === 'string' ? null : inst.tip;
   const getStepOptional = (inst: string | Instruction) => typeof inst === 'string' ? false : inst.optional;
-  const getStepId = (inst: string | Instruction, index: number) => typeof inst === 'string' ? `step-${index}` : inst.id;
+  const getStepId = (inst: string | Instruction, index: number) => (typeof inst !== 'string' && inst.id) || `step-${index}`;
   const getStepImage = (inst: string | Instruction) => typeof inst === 'string' ? null : inst.image;
 
   // Combine main and component ingredients for flat list with headers
@@ -120,7 +114,7 @@ const CookMode: React.FC<CookModeProps> = ({ recipe, onClose, scalingFactor = 1,
           comp.instructions.forEach((inst, i) => {
               const baseId = `comp-${ci}-${i}`; // Fallback if no ID on instruction object
               steps.push({ 
-                  id: typeof inst === 'object' ? inst.id : baseId,
+                  id: (typeof inst === 'object' && inst.id) || baseId,
                   txt: getStepText(inst), 
                   title: getStepTitle(inst),
                   timer: getStepTimer(inst),
@@ -137,6 +131,34 @@ const CookMode: React.FC<CookModeProps> = ({ recipe, onClose, scalingFactor = 1,
   const isFinished = currentStep >= allSteps.length;
   const currentStepData = !isFinished ? allSteps[currentStep] : null;
 
+  // Open on the step whose timer is running, for example after a reload or a tap on the timer
+  useEffect(() => {
+      const running = getTimers().find(t => t.recipeId === recipe.id && t.startedAt !== null);
+      const step = running ? allSteps.findIndex(s => `${recipe.id}:${s.id}` === running.id) : -1;
+      if (step > 0) setCurrentStep(step);
+  }, [recipe.id]);
+
+  // --- Step Timer ---
+  // The step's own timer, or the first length of time its text mentions, or a stopwatch
+  const getTimerSpec = (index: number): TimerSpec => {
+      const step = allSteps[index];
+      const duration = step.timer ? step.timer * 60 : parseDurationSeconds(step.txt);
+      return {
+          id: `${recipe.id}:${step.id}`,
+          recipeId: recipe.id,
+          title: recipe.name,
+          label: step.title || `Step ${index + 1}`,
+          countsDown: duration > 0,
+          duration
+      };
+  };
+  const timerSpec = currentStepData ? getTimerSpec(currentStep) : null;
+  const timer = (timerSpec && timers.find(t => t.id === timerSpec.id)) || (timerSpec && { ...timerSpec, elapsed: 0, startedAt: null, hasRung: false });
+  const isTimerRunning = !!timer && timer.startedAt !== null;
+  const isTimerDone = !!timer && isDone(timer, now);
+  const isTimerStarted = !!timer && timers.includes(timer);
+  const ringTime = timer && getRingTime(timer);
+
   // --- Effects ---
 
   // --- Voice Commands State & Logic ---
@@ -145,20 +167,11 @@ const CookMode: React.FC<CookModeProps> = ({ recipe, onClose, scalingFactor = 1,
   const recognitionRef = useRef<any>(null);
   const isListeningRef = useRef(false);
 
-  const stateRef = useRef({ 
-      currentStep, 
-      allSteps, 
-      isFinished: currentStep >= allSteps.length,
-      allIngredients,
-      isCountdown,
-      timerSeconds,
-      timerTarget,
-      isTimerRunning
-  });
+  const stateRef = useRef({ currentStep, allSteps, isFinished, allIngredients, timerSpec });
 
   useEffect(() => {
-      stateRef.current = { currentStep, allSteps, isFinished: currentStep >= allSteps.length, allIngredients, isCountdown, timerSeconds, timerTarget, isTimerRunning };
-  }, [currentStep, allSteps, allIngredients, isCountdown, timerSeconds, timerTarget, isTimerRunning]);
+      stateRef.current = { currentStep, allSteps, isFinished, allIngredients, timerSpec };
+  });
 
   const initRecognition = () => {
       if (recognitionRef.current) return recognitionRef.current;
@@ -179,7 +192,7 @@ const CookMode: React.FC<CookModeProps> = ({ recipe, onClose, scalingFactor = 1,
           setTimeout(() => setLastCommand(null), 3000);
 
           // Use stateRef to get latest values in the callback
-          const { allSteps, allIngredients } = stateRef.current;
+          const { allSteps, allIngredients, timerSpec } = stateRef.current;
 
           // Navigation
           if (command.includes('next') || command.includes('forward') || command.includes('advance') || command.includes('proceed')) {
@@ -189,11 +202,11 @@ const CookMode: React.FC<CookModeProps> = ({ recipe, onClose, scalingFactor = 1,
           } 
           // Timer controls
           else if (command.includes('pause') || command.includes('stop') || command.includes('hold')) {
-              setIsTimerRunning(false);
-          } else if (command.includes('start') || command.includes('resume') || command.includes('go')) {
-              setIsTimerRunning(true);
+              if (timerSpec) pauseTimer(timerSpec.id);
           } else if (command.includes('reset timer') || command.includes('restart timer')) {
-              resetTimer();
+              if (timerSpec) removeTimer(timerSpec.id);
+          } else if (command.includes('start') || command.includes('resume') || command.includes('go')) {
+              if (timerSpec) startTimer(timerSpec);
           }
           // Reading
           else if (command.includes('read step') || command.includes('read instruction') || command.includes('read that') || command.includes('say it')) {
@@ -211,16 +224,14 @@ const CookMode: React.FC<CookModeProps> = ({ recipe, onClose, scalingFactor = 1,
               const minsMatch = command.match(/(\d+)/);
               if (minsMatch) {
                   const mins = parseInt(minsMatch[1], 10);
-                  setTimerSeconds(prev => Math.max(0, prev + mins * 60));
-                  setTimerTarget(prev => (prev || 0) + mins * 60);
-                  setHasAlerted(false);
+                  if (timerSpec) addTime(timerSpec, mins * 60);
                   speakText(`Added ${mins} minutes`);
               }
           } else if (command.includes('timer') && command.match(/(\d+)/)) {
               const minsMatch = command.match(/(\d+)/);
               if (minsMatch) {
                   const mins = parseInt(minsMatch[1], 10);
-                  setManualTimers(prev => [...prev, { id: Date.now(), label: `${mins}m Timer`, timeLeft: mins * 60, running: true }]);
+                  startTimer({ id: `spoken:${Date.now()}`, recipeId: recipe.id, title: recipe.name, label: `${mins} minute timer`, countsDown: true, duration: mins * 60 });
                   speakText(`Started a ${mins} minute timer`);
               }
           }
@@ -313,111 +324,6 @@ const CookMode: React.FC<CookModeProps> = ({ recipe, onClose, scalingFactor = 1,
     }
   }, [recipe.id]);
 
-  // Parse Step Timer
-  useEffect(() => {
-    if (currentStep >= allSteps.length) return; // End screen
-
-    const step = allSteps[currentStep];
-    const stepText = step?.txt || '';
-    
-    // Default to Stopwatch
-    let seconds = 0;
-    let modeCountdown = false;
-
-    // Detect explicit timer or regex
-    if (step.timer) {
-        seconds = step.timer * 60;
-        modeCountdown = true;
-    } else {
-        const match = stepText.match(/(\d+)\s*(?:minutes?|mins?|m)\b/i);
-        if (match) {
-            seconds = parseInt(match[1], 10) * 60;
-            modeCountdown = true;
-        }
-    }
-
-    setIsTimerRunning(false);
-    setHasAlerted(false);
-    setIsCountdown(modeCountdown);
-    
-    if (modeCountdown) {
-        setTimerSeconds(seconds);
-        setTimerTarget(seconds); // Store original for reset
-    } else {
-        setTimerSeconds(0);
-        setTimerTarget(null);
-    }
-    
-  }, [currentStep, allSteps]);
-
-  // Main Timer Interval & Notification Sync
-  useEffect(() => {
-    let interval: number;
-    const timerId = `cookmode-${recipe.id}`;
-
-    if (isTimerRunning) {
-      requestTimerNotificationPermission();
-
-      interval = window.setInterval(() => {
-        setTimerSeconds(prev => {
-           let remaining = 0;
-           let isDone = false;
-
-           if (isCountdown) {
-               // Countdown Logic
-               const next = prev - 1;
-               remaining = Math.max(0, next);
-               if (next <= 0 && !hasAlerted) {
-                   isDone = true;
-               }
-           } else {
-               // Stopwatch Logic
-               const next = prev + 1;
-               remaining = timerTarget ? Math.max(0, timerTarget - next) : next;
-               if (timerTarget && next >= timerTarget && !hasAlerted) {
-                   isDone = true;
-               }
-           }
-
-           if (isDone) {
-               notifyUser();
-               setHasAlerted(true);
-           }
-
-           // Sync native & web mobile notifications
-           syncTimerNotification({
-               timerId,
-               recipeTitle: recipe.name,
-               stepName: currentStepData?.title || `Step ${currentStep + 1}`,
-               remainingSeconds: isCountdown ? Math.max(0, prev - 1) : (timerTarget ? Math.max(0, timerTarget - (prev + 1)) : prev + 1),
-               totalSeconds: timerTarget || undefined,
-               isRunning: true
-           });
-
-           return isCountdown ? Math.max(0, prev - 1) : prev + 1;
-        });
-      }, 1000);
-    } else {
-      cancelTimerNotification(timerId);
-    }
-
-    return () => {
-      clearInterval(interval);
-    };
-  }, [isTimerRunning, isCountdown, timerTarget, hasAlerted, recipe.id, currentStep, currentStepData]);
-
-  // Manual Timers Interval
-  useEffect(() => {
-      const interval = setInterval(() => {
-          setManualTimers(prev => prev.map(t => {
-              if (t.running && t.timeLeft > 0) return { ...t, timeLeft: t.timeLeft - 1 };
-              if (t.running && t.timeLeft <= 0) return { ...t, running: false }; // Finished
-              return t;
-          }));
-      }, 1000);
-      return () => clearInterval(interval);
-  }, []);
-
   // --- Handlers ---
 
   const saveNote = (stepId: string) => {
@@ -431,69 +337,6 @@ const CookMode: React.FC<CookModeProps> = ({ recipe, onClose, scalingFactor = 1,
   const startEditingNote = (stepId: string) => {
       setNoteDraft(userNotes[stepId] || '');
       setEditingNoteId(stepId);
-  };
-
-  const notifyUser = () => {
-      const audio = new Audio('https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3');
-      audio.play().catch(e => { /* ignored */ });
-
-      notifyTimerFinished(recipe.name, currentStepData?.title || `Step ${currentStep + 1}`);
-  };
-
-  const requestNotificationPermission = () => {
-      requestTimerNotificationPermission();
-  };
-
-  const formatTime = (seconds: number) => {
-    const m = Math.floor(seconds / 60);
-    const s = seconds % 60;
-    return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
-  };
-
-  const formatRingTime = (currentSeconds: number) => {
-    const now = Date.now();
-    let remaining = 0;
-    if (isCountdown) {
-        remaining = currentSeconds;
-    } else if (timerTarget) {
-        remaining = Math.max(0, timerTarget - currentSeconds);
-    }
-    
-    if (remaining <= 0) return '';
-    
-    const target = new Date(now + remaining * 1000);
-    return target.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  };
-
-  const resetTimer = () => {
-      setHasAlerted(false);
-      setIsTimerRunning(false);
-      if (isCountdown) {
-          setTimerSeconds(timerTarget || 0);
-      } else {
-          setTimerSeconds(0);
-      }
-  };
-
-  const addTime = (secondsToAdd: number) => {
-      if (isCountdown) {
-          setTimerSeconds(prev => Math.max(0, prev + secondsToAdd));
-          setTimerTarget(prev => (prev || 0) + secondsToAdd);
-          setHasAlerted(false);
-      } else {
-          // Stopwatch
-          if (timerTarget) {
-              setTimerTarget(Math.max(timerSeconds + 1, timerTarget + secondsToAdd));
-          } else {
-              setTimerTarget(timerSeconds + secondsToAdd);
-          }
-          setHasAlerted(false);
-      }
-      requestNotificationPermission();
-  };
-
-  const removeTimer = (id: number) => {
-      setManualTimers(prev => prev.filter(t => t.id !== id));
   };
 
   const toggleFullscreen = () => {
@@ -685,28 +528,6 @@ const CookMode: React.FC<CookModeProps> = ({ recipe, onClose, scalingFactor = 1,
                     )}
                 </div>
                 
-                {/* Active Manual Timers in Sidebar */}
-                {manualTimers.length > 0 && (
-                    <div className="border-t border-border-thin dark:border-border-dark p-4 bg-bg-white dark:bg-bg-dark flex-none">
-                        <h4 className="text-xs font-bold uppercase text-text-secondary mb-2">Active Timers</h4>
-                        <div className="space-y-2">
-                            {manualTimers.map(t => (
-                                <div key={t.id} className="flex items-center justify-between bg-white dark:bg-card-dark p-2 rounded border border-border-thin dark:border-border-dark">
-                                    <span className="text-sm font-medium text-text-main dark:text-white flex-1">{t.label}</span>
-                                    <span className={`font-mono text-sm font-bold mr-2 ${t.timeLeft === 0 ? 'text-red-500 animate-pulse' : 'text-forest-green dark:text-accent-herb'}`}>
-                                        {formatTime(t.timeLeft)}
-                                    </span>
-                                    <button 
-                                        onClick={() => removeTimer(t.id)} 
-                                        className="text-text-secondary hover:text-red-500 p-1"
-                                    >
-                                        <span className="material-symbols-outlined text-[16px]">close</span>
-                                    </button>
-                                </div>
-                            ))}
-                        </div>
-                    </div>
-                )}
             </div>
         </aside>
 
@@ -749,64 +570,60 @@ const CookMode: React.FC<CookModeProps> = ({ recipe, onClose, scalingFactor = 1,
 
                             {/* Timer Section */}
                             <div className="flex justify-center w-full my-6">
-                                {(isCountdown || timerSeconds > 0 || timerTarget) ? (
-                                    <div className="flex items-center gap-3 p-2 pr-4 bg-white dark:bg-card-dark border border-border-thin dark:border-border-dark rounded-full shadow-lg shadow-black/5 max-w-fit animate-in fade-in zoom-in-95">
+                                {timer && timerSpec && (timer.duration > 0 || isTimerStarted) ? (
+                                    <div role="group" aria-label={`Timer for ${timerSpec.label}`} className="flex items-center gap-3 p-2 pr-4 bg-white dark:bg-card-dark border border-border-thin dark:border-border-dark rounded-full shadow-lg shadow-black/5 max-w-fit animate-in fade-in zoom-in-95">
                                          {/* Play/Pause */}
                                          <button 
-                                            onClick={() => setIsTimerRunning(!isTimerRunning)}
-                                            className={`size-10 rounded-full flex items-center justify-center transition-all ${
-                                                hasAlerted ? 'bg-red-500 text-white animate-pulse' : 
-                                                isTimerRunning ? 'bg-amber-100 text-amber-600 dark:bg-amber-900/40 dark:text-amber-400' : 'bg-forest-green dark:bg-accent-herb text-white dark:text-black hover:scale-105 shadow-md'
+                                            onClick={() => isTimerDone ? removeTimer(timer.id) : isTimerRunning ? pauseTimer(timer.id) : startTimer(timerSpec)}
+                                            aria-label={isTimerDone ? 'Stop timer' : isTimerRunning ? 'Pause timer' : 'Start timer'}
+                                            className={`size-12 rounded-full flex items-center justify-center transition-all ${
+                                                isTimerDone ? 'bg-red-500 text-white animate-pulse' : 
+                                                isTimerRunning ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400' : 'bg-forest-green dark:bg-accent-herb text-white dark:text-black hover:scale-105 shadow-md'
                                             }`}
                                         >
-                                            {isTimerRunning ? <Pause fill="currentColor" size={18} /> : <Play fill="currentColor" size={18} className="ml-0.5" />}
+                                            {isTimerDone ? <Bell fill="currentColor" size={18} /> : isTimerRunning ? <Pause fill="currentColor" size={18} /> : <Play fill="currentColor" size={18} className="ml-0.5" />}
                                         </button>
 
                                         {/* Time Info */}
                                         <div className="flex flex-col min-w-[80px]">
                                              <div className="flex items-baseline gap-1.5">
-                                                <span className={`text-xl font-mono font-bold leading-none tracking-tight ${hasAlerted ? 'text-red-500' : 'text-text-main dark:text-white'}`}>
-                                                    {formatTime(timerSeconds)}
+                                                <span className={`text-xl font-mono font-bold leading-none tracking-tight ${isTimerDone ? 'text-red-600 dark:text-red-400' : 'text-text-main dark:text-white'}`}>
+                                                    {formatTimer(getShownSeconds(timer, now))}
                                                 </span>
-                                                {(timerTarget || isCountdown) && (
+                                                {timer.duration > 0 && (
                                                      <span className="text-sm font-medium text-text-secondary opacity-80">
-                                                         / {formatTime(timerTarget || (isCountdown ? timerSeconds : 0))}
+                                                         / {formatTimer(timer.duration)}
                                                      </span>
                                                 )}
                                              </div>
                                              {/* Ring Time / Status */}
-                                             {isTimerRunning && !hasAlerted && (timerTarget || isCountdown) && (
-                                                 <div className="flex items-center gap-1 text-[10px] font-bold text-text-secondary">
-                                                     <Bell size={10} /> {formatRingTime(timerSeconds)}
-                                                 </div>
-                                             )}
-                                             {!isTimerRunning && !hasAlerted && (
-                                                 <span className="text-[10px] font-medium text-text-secondary">Paused</span>
-                                             )}
-                                             {hasAlerted && (
-                                                 <span className="text-[10px] font-bold text-red-500">Timer Done!</span>
-                                             )}
+                                             <div className="flex items-center gap-1 text-[11px] font-bold text-text-secondary dark:text-text-secondary-dark" aria-live="polite">
+                                                 {isTimerDone ? <span className="text-red-600 dark:text-red-400">Timer done!</span>
+                                                     : ringTime ? <><Bell size={10} /> Rings at {new Date(ringTime).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</>
+                                                     : isTimerRunning ? 'Counting up' : isTimerStarted ? 'Paused' : 'Ready'}
+                                             </div>
                                         </div>
 
                                         {/* Adjusters */}
                                         <div className="flex flex-col gap-0.5 border-l border-border-thin dark:border-border-dark pl-2">
-                                            <button onClick={() => addTime(60)} className="p-0.5 hover:bg-gray-100 dark:hover:bg-white/10 rounded text-text-secondary hover:text-forest-green dark:hover:text-accent-herb transition-colors"><ChevronUp size={14} /></button>
-                                            <button onClick={() => addTime(-60)} className="p-0.5 hover:bg-gray-100 dark:hover:bg-white/10 rounded text-text-secondary hover:text-forest-green dark:hover:text-accent-herb transition-colors"><ChevronDown size={14} /></button>
+                                            <button onClick={() => addTime(timerSpec, 60)} aria-label="Add a minute" className="px-2 py-1 hover:bg-gray-100 dark:hover:bg-white/10 rounded text-text-secondary hover:text-forest-green dark:hover:text-accent-herb transition-colors"><ChevronUp size={16} /></button>
+                                            <button onClick={() => addTime(timerSpec, -60)} aria-label="Take off a minute" className="px-2 py-1 hover:bg-gray-100 dark:hover:bg-white/10 rounded text-text-secondary hover:text-forest-green dark:hover:text-accent-herb transition-colors"><ChevronDown size={16} /></button>
                                         </div>
 
                                         {/* Reset */}
                                         <button 
-                                            onClick={resetTimer} 
+                                            onClick={() => removeTimer(timer.id)} 
                                             className="ml-1 p-2 rounded-full hover:bg-gray-100 dark:hover:bg-white/10 text-text-secondary hover:text-red-500 transition-colors"
                                             title="Reset Timer"
+                                            aria-label="Reset timer"
                                         >
                                             <RotateCcw size={16} />
                                         </button>
                                     </div>
-                                ) : (
+                                ) : timerSpec && (
                                     /* Start Stopwatch Button */
                                     <button 
-                                        onClick={() => { setIsTimerRunning(true); setIsCountdown(false); }}
+                                        onClick={() => startTimer(timerSpec)}
                                         className="flex items-center gap-2 px-6 py-3 rounded-full bg-white dark:bg-card-dark border border-border-thin dark:border-border-dark shadow-sm hover:border-forest-green/50 dark:hover:border-accent-herb/50 transition-all text-text-secondary hover:text-forest-green dark:hover:text-accent-herb group"
                                     >
                                         <div className="p-1.5 bg-gray-100 dark:bg-white/5 rounded-full group-hover:bg-forest-green/10 dark:group-hover:bg-accent-herb/10 transition-colors">
@@ -855,6 +672,15 @@ const CookMode: React.FC<CookModeProps> = ({ recipe, onClose, scalingFactor = 1,
                     )}
                 </div>
             </div>
+
+            {/* Timers from other steps */}
+            <TimerBar
+                hiddenTimerId={timerSpec?.id}
+                onOpen={t => {
+                    const step = allSteps.findIndex(s => `${recipe.id}:${s.id}` === t.id);
+                    if (step >= 0) setCurrentStep(step);
+                }}
+            />
 
             {/* Footer Navigation */}
             <footer className="flex-none p-4 md:p-6 border-t border-border-thin dark:border-border-dark bg-white dark:bg-card-dark flex justify-between items-center z-20">

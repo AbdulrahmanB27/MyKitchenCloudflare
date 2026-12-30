@@ -28,6 +28,7 @@ import Checkbox from './components/Checkbox';
 import MissingIngredientsBanner from './components/MissingIngredientsBanner';
 import TimerBar from './components/TimerBar';
 import { KitchenTimer } from './utils/timers';
+import { createSampleRecipes } from './utils/sampleRecipes';
 
 const getRecipeSignature = (r: Recipe) => {
     if (!r) return "";
@@ -858,6 +859,12 @@ const App: React.FC = () => {
       pendingSave.current = null;
   };
 
+  const addSampleRecipes = async () => {
+    for (const recipe of createSampleRecipes()) await db.upsertRecipe(recipe);
+    await loadData();
+    showToast('Five recipes added. Open one to cook, or plan it for tonight.', 'success');
+  };
+
   const handleToggleFavorite = async (e: React.MouseEvent | null, recipe: Recipe) => {
     if (e) e.stopPropagation();
     
@@ -1428,43 +1435,57 @@ const App: React.FC = () => {
                                             );
                                         }
 
-                                        // No recipes and NOT logged in: Give reminder that they might be logged out (does NOT say they need to log in)
                                         if (!isUserLoggedIn) {
+                                            // Someone who signed in before is probably looking for their family's recipes
+                                            const mightBeLoggedOut = db.hasSignedInBefore();
                                             return (
                                                 <div className="max-w-md mx-auto text-center py-12 px-6 sm:px-8 my-6 rounded-3xl bg-white/70 dark:bg-card-dark/50 border border-border-thin dark:border-border-dark shadow-sm">
                                                     <div className="w-14 h-14 mx-auto mb-4 rounded-2xl bg-forest-green/10 dark:bg-accent-herb/15 text-forest-green dark:text-accent-herb flex items-center justify-center">
                                                         <UtensilsCrossed size={28} />
                                                     </div>
 
-                                                    <h3 className="text-xl font-bold text-text-main dark:text-white mb-2">
-                                                        No recipes yet
-                                                    </h3>
+                                                    <h2 className="text-xl font-bold text-text-main dark:text-white mb-2">
+                                                        {mightBeLoggedOut ? 'No recipes yet' : 'Welcome to MyKitchen'}
+                                                    </h2>
 
-                                                    <div className="p-3.5 mb-4 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200/60 dark:border-amber-800/40 text-amber-800 dark:text-amber-300 text-xs sm:text-sm text-left flex items-start gap-2.5">
-                                                        <AlertCircle size={18} className="shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
-                                                        <p className="leading-relaxed">
-                                                            <strong>Reminder:</strong> You might be logged out. If you have recipes saved in a family kitchen, they will appear once you log back in.
-                                                        </p>
-                                                    </div>
+                                                    {mightBeLoggedOut && (
+                                                        <div className="p-3.5 mb-4 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200/60 dark:border-amber-800/40 text-amber-800 dark:text-amber-300 text-sm text-left flex items-start gap-2.5">
+                                                            <AlertCircle size={18} className="shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                                                            <p className="leading-relaxed">
+                                                                <strong>Reminder:</strong> You might be logged out. If you have recipes saved in a family kitchen, they will appear once you log back in.
+                                                            </p>
+                                                        </div>
+                                                    )}
 
-                                                    <p className="text-xs sm:text-sm text-text-secondary dark:text-text-secondary-dark mb-6 leading-relaxed">
-                                                        MyKitchen works great on its own without logging in! You can add your personal recipes right now, or log in anytime if you're part of a family.
+                                                    <p className="text-sm text-text-secondary dark:text-text-secondary-dark mb-6 leading-relaxed">
+                                                        Keep your recipes in one place, plan the week, get a shopping list, and cook step by step with timers. No account needed.
                                                     </p>
 
-                                                    <div className="flex flex-col sm:flex-row gap-3 justify-center items-center">
+                                                    <div className="flex flex-col gap-3">
+                                                        {!mightBeLoggedOut && (
+                                                            <button
+                                                                onClick={addSampleRecipes}
+                                                                className="w-full px-5 py-3 rounded-xl bg-forest-green dark:bg-accent-herb text-white dark:text-black font-semibold text-sm shadow-md hover:bg-forest-green/90 dark:hover:bg-herb-hover transition-all flex items-center justify-center gap-2"
+                                                            >
+                                                                <BookOpen size={18} />
+                                                                Try it with sample recipes
+                                                            </button>
+                                                        )}
                                                         <button
                                                             onClick={() => { setEditingRecipe(null); setIsFormOpen(true); }}
-                                                            className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-forest-green dark:bg-accent-herb text-white font-semibold text-sm shadow-md hover:bg-forest-green/90 dark:hover:bg-herb-hover transition-all flex items-center justify-center gap-2"
+                                                            className={`w-full px-5 py-3 rounded-xl font-semibold text-sm transition-all flex items-center justify-center gap-2 ${mightBeLoggedOut
+                                                                ? 'bg-forest-green dark:bg-accent-herb text-white dark:text-black shadow-md hover:bg-forest-green/90 dark:hover:bg-herb-hover'
+                                                                : 'border border-border-thin dark:border-border-dark text-text-main dark:text-text-main-dark hover:bg-white dark:hover:bg-white/5'}`}
                                                         >
                                                             <Plus size={18} />
                                                             Add a Recipe
                                                         </button>
                                                         <button
                                                             onClick={() => { setAuthModalView('login'); setShowAuthModal(true); }}
-                                                            className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-border-thin dark:border-border-dark text-text-main dark:text-text-main-dark hover:bg-white dark:hover:bg-white/5 font-medium text-sm transition-all flex items-center justify-center gap-2"
+                                                            className="w-full px-4 py-3 rounded-xl border border-border-thin dark:border-border-dark text-text-main dark:text-text-main-dark hover:bg-white dark:hover:bg-white/5 font-medium text-sm transition-all flex items-center justify-center gap-2"
                                                         >
                                                             <Users size={16} />
-                                                            Log In or Switch Family
+                                                            {mightBeLoggedOut ? 'Log In or Switch Family' : 'Join or Log In to a Family'}
                                                         </button>
                                                     </div>
                                                 </div>
@@ -1517,7 +1538,7 @@ const App: React.FC = () => {
                                 <button 
                                     onClick={() => setIsRecipeSwipeMode(true)}
                                     className="size-16 bg-white dark:bg-card-dark text-forest-green dark:text-accent-herb rounded-full shadow-xl flex items-center justify-center hover:scale-105 transition-all duration-300 group"
-                                    title="Game Mode"
+                                    title="Swipe through recipes"
                                 >
                                     <Play size={28} fill="currentColor" className="group-hover:scale-110 transition-transform" />
                                 </button>

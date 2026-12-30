@@ -283,15 +283,14 @@ export const getRestaurants = async (): Promise<Restaurant[]> => {
 };
 
 export function getSettings(): Promise<AppSettings> {
-    return idb.getOne<AppSettings>(STORE_SETTINGS, 'config').then(s => 
-        s || { 
-            theme: 'system', 
-            autoSync: true, 
-            enableRecipeSwipe: ENABLE_RECIPE_SWIPE, 
-            enableRestaurants: ENABLE_RESTAURANTS, 
-            compactMobileView: false 
-        }
-    );
+    return idb.getOne<AppSettings>(STORE_SETTINGS, 'config').then(s => ({
+        theme: 'system', 
+        autoSync: true, 
+        enableRecipeSwipe: ENABLE_RECIPE_SWIPE, 
+        enableRestaurants: ENABLE_RESTAURANTS, 
+        compactMobileView: false,
+        ...s
+    }));
 }
 
 export function saveSettings(settings: AppSettings): Promise<void> {
@@ -393,6 +392,9 @@ export const apiCall = async (endpoint: string, method: string = 'GET', body?: a
 };
 
 // --- Session upkeep ---
+
+// The list stays behind, empty, after a sign-out. A first-time visitor has none.
+export const hasSignedInBefore = (): boolean => safeGetItem(STORAGE_KEY_SESSIONS) !== null;
 
 const saveSessions = (sessions: SavedSession[]) => safeSetItem(STORAGE_KEY_SESSIONS, JSON.stringify(sessions));
 
@@ -1207,6 +1209,7 @@ export const logout = async (familyId?: string) => {
         window.dispatchEvent(new CustomEvent('auth-changed'));
     } else {
         safeClear(); 
+        saveSessions([]);
         await idb.clearAllStores();
         window.location.reload();
     }

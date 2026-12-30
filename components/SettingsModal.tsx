@@ -101,6 +101,16 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, settings, onUpda
                                 <div className="w-11 h-6 bg-gray-300 peer-focus:outline-none dark:bg-gray-700 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-forest-green dark:peer-checked:bg-accent-herb"></div>
                             </label>
                         </div>
+                        <div className="mt-3 bg-bg-subtle dark:bg-card-dark rounded-xl p-4 border border-border-thin dark:border-border-dark flex items-center justify-between">
+                            <div>
+                                <h4 className="text-sm font-bold text-text-main dark:text-white mb-1">Recipe Swipe Mode</h4>
+                                <p className="text-xs text-text-secondary pr-4">Swipe through your recipes to decide what to cook. Opens from the play button on the recipes page.</p>
+                            </div>
+                            <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                                <input type="checkbox" className="sr-only peer" checked={settings.enableRecipeSwipe ?? ENABLE_RECIPE_SWIPE} onChange={(e) => onUpdateSettings({ ...settings, enableRecipeSwipe: e.target.checked })} />
+                                <div className="w-11 h-6 bg-gray-300 peer-focus:outline-none dark:bg-gray-700 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-forest-green dark:peer-checked:bg-accent-herb"></div>
+                            </label>
+                        </div>
                     </div>
 
                     {/* Backup */}
@@ -123,16 +133,6 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, settings, onUpda
                             <FlaskConical size={16} /> Beta & Future Features
                         </h3>
                         <div className="grid grid-cols-1 gap-3 mb-3">
-                            <div className="bg-bg-subtle dark:bg-card-dark rounded-xl p-4 border border-border-thin dark:border-border-dark flex items-center justify-between">
-                                <div>
-                                    <h4 className="text-sm font-bold text-text-main dark:text-white mb-1">Recipe Swipe Mode</h4>
-                                    <p className="text-xs text-text-secondary pr-4">Play a "Tinder-esque" game to quickly decide what to cook from your recipes.</p>
-                                </div>
-                                <label className="relative inline-flex items-center cursor-pointer shrink-0">
-                                    <input type="checkbox" className="sr-only peer" checked={settings.enableRecipeSwipe ?? ENABLE_RECIPE_SWIPE} onChange={(e) => onUpdateSettings({ ...settings, enableRecipeSwipe: e.target.checked })} />
-                                    <div className="w-11 h-6 bg-gray-300 peer-focus:outline-none dark:bg-gray-700 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-gray-600 peer-checked:bg-forest-green dark:peer-checked:bg-accent-herb"></div>
-                                </label>
-                            </div>
                             <div className="bg-bg-subtle dark:bg-card-dark rounded-xl p-4 border border-border-thin dark:border-border-dark flex items-center justify-between">
                                 <div>
                                     <h4 className="text-sm font-bold text-text-main dark:text-white mb-1">Eat Out (Restaurants)</h4>

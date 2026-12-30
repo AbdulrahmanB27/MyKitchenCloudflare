@@ -9,7 +9,7 @@ import { ENABLE_RESTAURANTS, ENABLE_RECIPE_SWIPE, ENABLE_VOICE_EXPERIMENTAL } fr
 import { v4 as uuidv4 } from 'uuid';
 import { sanitize } from './utils/validation';
 import { addDays, toLocalDateKey } from './utils/dates';
-import { checkIngredientMatch, isSeasoning } from './utils/ingredients';
+import { findMissingIngredients, findRecipeById, toListItem } from './utils/shopping';
 import RecipeCard from './components/RecipeCard';
 import RecipeDetail from './components/RecipeDetail';
 import RecipeForm from './components/RecipeForm';
@@ -339,7 +339,7 @@ const App: React.FC = () => {
 
   // Tapping a running timer opens its recipe in cook mode
   const openTimer = (timer: KitchenTimer) => {
-      const recipe = recipes.find(r => r.id === timer.recipeId || r.mergedIds?.includes(timer.recipeId!));
+      const recipe = findRecipeById(recipes, timer.recipeId);
       if (!recipe) return;
       setActiveRecipeId(recipe.id);
       setIsCookMode(true);
@@ -369,7 +369,7 @@ const App: React.FC = () => {
 
   const checkMissingIngredients = async (currentRecipes: Recipe[]) => {
       try {
-          const plans = await db.getMealPlans();
+          const [plans, shopping] = await Promise.all([db.getMealPlans(), db.getShoppingList()]);
           const availableSet = new Set(db.getAvailableIngredients());
 
           const today = new Date();
@@ -380,33 +380,8 @@ const App: React.FC = () => {
           const recipesWithMissing = new Set<string>();
           
           for (const plan of upcomingPlans) {
-              const recipe = currentRecipes.find(r => 
-                  r.id === plan.recipeId || (r.mergedIds && r.mergedIds.includes(plan.recipeId))
-              );
-              
-              if (!recipe) continue;
-
-              let hasMissing = false;
-              const allIngredients: any[] = [...recipe.ingredients];
-              if (recipe.components) {
-                  recipe.components.forEach(c => allIngredients.push(...c.ingredients));
-              }
-
-              // Filter out optional and seasonings
-              const relevantIngredients = allIngredients.filter(ing => 
-                  !ing.optional && !isSeasoning(ing.item)
-              );
-
-              for (const ing of relevantIngredients) {
-                  if (!checkIngredientMatch(ing.item, availableSet)) {
-                      hasMissing = true;
-                      break;
-                  }
-              }
-
-              if (hasMissing) {
-                  recipesWithMissing.add(recipe.id);
-              }
+              const recipe = findRecipeById(currentRecipes, plan.recipeId);
+              if (recipe && findMissingIngredients(recipe, availableSet, shopping).length > 0) recipesWithMissing.add(recipe.id);
           }
           
           const missing = currentRecipes.filter(r => recipesWithMissing.has(r.id));
@@ -422,52 +397,12 @@ const App: React.FC = () => {
     try {
         const shopping = await db.getShoppingList();
         const availableSet = new Set(db.getAvailableIngredients());
-        let addedCount = 0;
+        const missing = upcomingMissingRecipes.flatMap(recipe =>
+            findMissingIngredients(recipe, availableSet, shopping).map(ing => toListItem(ing, recipe)));
+        await db.upsertShoppingItems(missing);
 
-        for (const recipe of upcomingMissingRecipes) {
-            const existingItems = shopping.filter(i => 
-                i.recipeId === recipe.id || 
-                (recipe.mergedIds && i.recipeId && recipe.mergedIds.includes(i.recipeId))
-            );
-            
-            // Collect all ingredients from the recipe
-            const allIngredients = [...recipe.ingredients];
-            if (recipe.components) {
-                recipe.components.forEach(c => allIngredients.push(...c.ingredients));
-            }
-
-            for (const ing of allIngredients) {
-                // If it's a seasoning, optional, or we already have it available, SKIP it
-                if (ing.optional || isSeasoning(ing.item) || checkIngredientMatch(ing.item, availableSet)) {
-                    continue;
-                }
-
-                // Check if this ingredient (by name) is already in the shopping list for this recipe
-                const alreadyInList = existingItems.some(i => 
-                    i.structured?.item.toLowerCase() === ing.item.toLowerCase()
-                );
-
-                if (!alreadyInList) {
-                    await db.upsertShoppingItem({
-                        id: uuidv4(),
-                        text: `${ing.amount} ${ing.unit} ${ing.item}`.trim(),
-                        structured: {
-                            amount: ing.amount,
-                            unit: ing.unit,
-                            item: ing.item
-                        },
-                        isChecked: false,
-                        recipeId: recipe.id,
-                        recipeName: recipe.name
-                    });
-                    addedCount++;
-                }
-            }
-        }
-
-        showToast(`Added ${addedCount} missing ingredients to list!`, 'success');
+        showToast(`Added ${missing.length} missing ${missing.length === 1 ? 'ingredient' : 'ingredients'} to list!`, 'success');
         // loadData will be triggered by the custom event 'shopping-updated' dispatched in db.ts
-        // which we added in the previous turn.
     } catch (e) {
         console.error("Failed to add missing ingredients", e);
         showToast("Failed to add ingredients", "error");
@@ -1326,7 +1261,11 @@ const App: React.FC = () => {
         ) : (
             <>
                 {currentView === 'planner' && <MealPlanner showToast={showToast} showConfirm={showConfirm} showAlert={showAlert} onOpenMenu={() => setIsMobileMenuOpen(true)} allRecipes={recipes} />}
-                {currentView === 'shopping' && <ShoppingList showToast={showToast} showConfirm={showConfirm} showAlert={showAlert} onOpenMenu={() => setIsMobileMenuOpen(true)} allTags={availableTags} pinnedTags={pinnedTags} onOpenRecipe={(id) => setActiveRecipeId(id)} />}
+                {currentView === 'shopping' && <ShoppingList showToast={showToast} showConfirm={showConfirm} showAlert={showAlert} onOpenMenu={() => setIsMobileMenuOpen(true)} allTags={availableTags} pinnedTags={pinnedTags} onOpenRecipe={(id) => {
+                    const recipe = findRecipeById(recipes, id);
+                    if (recipe) setActiveRecipeId(recipe.id);
+                    else showToast("That recipe isn't in your kitchen any more.", 'error');
+                }} />}
                 {currentView === 'recommendations' && <Recommendations showToast={showToast} showAlert={showAlert} showConfirm={showConfirm} onOpenMenu={() => setIsMobileMenuOpen(true)} recipes={recipes} onOpenRecipe={(r) => setActiveRecipeId(r.id)} />}
                 {currentView === 'restaurants' && (settings.enableRestaurants ?? ENABLE_RESTAURANTS) && <RestaurantList showToast={showToast} showConfirm={showConfirm} showAlert={showAlert} onOpenMenu={() => setIsMobileMenuOpen(true)} />}
 

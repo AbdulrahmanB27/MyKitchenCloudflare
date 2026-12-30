@@ -1,10 +1,10 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Recipe, Ingredient, Instruction, ShoppingItem } from '../types';
+import { Recipe, Ingredient, Instruction } from '../types';
 import { formatFraction } from '../utils/format';
+import { toListItem } from '../utils/shopping';
 import { User, ExternalLink, CookingPot, Lightbulb, Clock, Play, Share, Check, ShoppingCart, Copy, Link as LinkIcon, X, FileText } from 'lucide-react';
 import CookMode from './CookMode';
 import * as db from '../services/db';
-import { v4 as uuidv4 } from 'uuid';
 
 interface PublicRecipeViewProps {
     recipeId: string;
@@ -187,43 +187,17 @@ const PublicRecipeView: React.FC<PublicRecipeViewProps> = ({ recipeId, recipe: l
     const handleAddToShoppingList = async () => {
         if (!recipe) return;
         
-        const itemsToAdd: ShoppingItem[] = [];
-        let globalIdx = 0;
+        // The checked ingredients, or all of them when none is checked
+        const all = groupedIngredients.flatMap(group => group.items);
+        const chosen = all.filter((_, index) => checkedIngredients.has(index));
+        const scale = currentServings / (recipe.servings || 1);
+        const itemsToAdd = (chosen.length > 0 ? chosen : all).map(ing => ({
+            ...toListItem(ing, recipe, { scale }),
+            recipeId: undefined, // It isn't in this kitchen, so there's nothing to open
+            category: ing.section || 'Uncategorized'
+        }));
+        await db.upsertShoppingItems(itemsToAdd);
 
-        groupedIngredients.forEach(group => {
-            group.items.forEach(ing => {
-                if (checkedIngredients.has(globalIdx)) {
-                    itemsToAdd.push({
-                        id: uuidv4(),
-                        text: `${formatFraction(ing.amount * (currentServings / (recipe.servings || 1)))} ${ing.unit} ${ing.item}`,
-                        isChecked: false,
-                        category: ing.section || 'Uncategorized'
-                    });
-                }
-                globalIdx++;
-            });
-        });
-
-        if (itemsToAdd.length === 0) {
-            // If none checked, add all
-             let gIdx = 0;
-             groupedIngredients.forEach(group => {
-                group.items.forEach(ing => {
-                    itemsToAdd.push({
-                        id: uuidv4(),
-                        text: `${formatFraction(ing.amount * (currentServings / (recipe.servings || 1)))} ${ing.unit} ${ing.item}`,
-                        isChecked: false,
-                        category: ing.section || 'Uncategorized'
-                    });
-                    gIdx++;
-                });
-            });
-        }
-
-        for (const item of itemsToAdd) {
-            await db.upsertShoppingItem(item);
-        }
-        
         showToast(`Added ${itemsToAdd.length} items to shopping list`);
         setCheckedIngredients(new Set());
     };

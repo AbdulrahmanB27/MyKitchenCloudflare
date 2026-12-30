@@ -7,6 +7,7 @@ import CookMode from './CookMode';
 import { Play, Square, RotateCcw, Lightbulb, Bell, Clock, CookingPot, AlertCircle, ExternalLink, User, Share, Users, Check, X, Link as LinkIcon, FileText, Heart, UtensilsCrossed } from 'lucide-react';
 import Checkbox from './Checkbox';
 import { formatFraction } from '../utils/format';
+import { toListItem } from '../utils/shopping';
 import { removeTimer, startTimer, useTimers } from '../services/timers';
 import { formatMinutes, formatTimer, getShownSeconds, isDone } from '../utils/timers';
 
@@ -332,27 +333,8 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
         return;
     }
 
-    const items = itemsToAdd.map(ing => {
-      const scaledAmount = ing.amount * scalingFactor;
-      const displayText = `${formatFraction(scaledAmount)} ${ing.unit} ${ing.item}`; 
-      
-      return {
-        id: uuidv4(),
-        text: displayText,
-        structured: {
-            amount: scaledAmount,
-            unit: ing.unit,
-            item: ing.item
-        },
-        isChecked: false,
-        recipeId: recipe.id,
-        recipeName: recipe.name
-      };
-    });
-    
-    for (const item of items) {
-      await db.upsertShoppingItem(item);
-    }
+    const items = itemsToAdd.map(ing => toListItem(ing, recipe, { scale: scalingFactor }));
+    await db.upsertShoppingItems(items);
     showToast?.(`Added ${items.length} items to Shopping List`);
   };
 

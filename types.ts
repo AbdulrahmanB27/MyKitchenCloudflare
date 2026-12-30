@@ -130,6 +130,7 @@ export interface ShoppingItem {
   isChecked: boolean;
   recipeId?: string;
   recipeName?: string;
+  planId?: string; // The planned meal it was added for
   category?: string;
 }
 

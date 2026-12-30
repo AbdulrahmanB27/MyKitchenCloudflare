@@ -92,13 +92,33 @@ export const isSeasoning = (name: string) => {
   });
 };
 
-export const checkIngredientMatch = (recipeIngName: string, userSet: Set<string>) => {
-  const norm = normalize(recipeIngName);
-  
-  if (userSet.has(norm)) return true;
+// How an ingredient is cut or described, which doesn't make it a different ingredient
+const DESCRIPTORS = new Set([
+  'boneless', 'skinless', 'ripe', 'raw', 'whole', 'organic', 'finely', 'thinly', 'roughly', 'freshly', 'chopped', 'diced', 'sliced', 'minced',
+  'grated', 'shredded', 'crushed', 'cubed', 'peeled', 'melted', 'softened', 'salted', 'unsalted', 'extra', 'virgin', 'extra-virgin'
+]);
 
+const coreNames = new Map<string, string>();
+
+// The ingredient itself: "Tomatoes, diced" and "ripe tomato" are both "tomatoes"
+export const coreName = (name: string): string => {
+  let core = coreNames.get(name);
+  if (core === undefined) {
+    const words = (name || '').toLowerCase().replace(/\([^)]*\)/g, ' ').split(',')[0].split(/\s+/).filter(Boolean);
+    const kept = words.filter(w => !DESCRIPTORS.has(w));
+    core = normalize((kept.length > 0 ? kept : words).join(' '));
+    coreNames.set(name, core);
+  }
+  return core;
+};
+
+// Whole names only, because having milk isn't having buttermilk or coconut milk
+export const checkIngredientMatch = (recipeIngName: string, userSet: Set<string>) => {
+  const name = coreName(recipeIngName);
+  if (!name) return false;
+  if (userSet.has(name)) return true;
   for (const userItem of userSet) {
-      if (norm.includes(userItem) || userItem.includes(norm)) return true;
+    if (coreName(userItem) === name) return true;
   }
   return false;
 };

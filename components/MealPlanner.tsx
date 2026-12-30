@@ -1,11 +1,11 @@
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { Recipe, MealPlan, Ingredient } from '../types';
+import { Recipe, MealPlan } from '../types';
 import { sanitize } from '../utils/validation';
 import { addDays, getStartOfWeek, toLocalDateKey } from '../utils/dates';
 import * as db from '../services/db';
 import OnThisDevice from './OnThisDevice';
-import { v4 as uuidv4 } from 'uuid';
+import { findRecipeById, planWeekItems } from '../utils/shopping';
 import { ChevronLeft, ChevronRight, Plus, Calendar, Search, Trash2, ShoppingCart } from 'lucide-react';
 
 interface MealPlannerProps {
@@ -84,7 +84,7 @@ const MealPlanner: React.FC<MealPlannerProps> = ({ onOpenMenu, allRecipes, showT
       const startStr = toLocalDateKey(weekDays[0]);
       const endStr = toLocalDateKey(weekDays[6]);
       
-      const weeklyPlans = plans.filter(p => p.date >= startStr && p.date <= endStr);
+      const weeklyPlans = plans.filter(p => p.date >= startStr && p.date <= endStr && findRecipeById(allRecipes, p.recipeId));
       
       if (weeklyPlans.length === 0) {
           if (showToast) showToast("No meals planned for this week.", 'error');
@@ -93,41 +93,19 @@ const MealPlanner: React.FC<MealPlannerProps> = ({ onOpenMenu, allRecipes, showT
       }
 
       const processAdd = async () => {
-          let count = 0;
-          for (const plan of weeklyPlans) {
-              const recipe = allRecipes.find(r => r.id === plan.recipeId);
-              if (recipe) {
-                  // Add ingredients
-                  const allItems: Ingredient[] = [...recipe.ingredients];
-                  if (recipe.components) {
-                      recipe.components.forEach(c => allItems.push(...c.ingredients));
-                  }
-                  
-                  for (const ing of allItems) {
-                      await db.upsertShoppingItem({
-                          id: uuidv4(),
-                          text: `${ing.amount} ${ing.unit} ${ing.item}`.trim(),
-                          structured: {
-                              amount: ing.amount,
-                              unit: ing.unit,
-                              item: ing.item
-                          },
-                          isChecked: false,
-                          recipeId: recipe.id,
-                          recipeName: recipe.name
-                      });
-                  }
-                  count++;
-              }
-          }
-          if (showToast) showToast(`Added ingredients from ${count} recipes.`);
-          else if (showAlert) showAlert("Success", `Added ingredients from ${count} recipes.`);
+          const { toAdd, claimed, meals, alreadyListed } = planWeekItems(weeklyPlans, allRecipes, await db.getShoppingList());
+          await db.upsertShoppingItems([...toAdd, ...claimed]);
+          const message = toAdd.length === 0
+              ? "Everything for this week is already on your list."
+              : `Added ${toAdd.length} ingredients for ${meals} ${meals === 1 ? 'meal' : 'meals'}.${alreadyListed > 0 ? ` ${alreadyListed} were already on your list.` : ''}`;
+          if (showToast) showToast(message);
+          else if (showAlert) showAlert("Shopping List", message);
       };
 
       if (showConfirm) {
           showConfirm(
               'Add to Shopping List', 
-              `Add ingredients from ${weeklyPlans.length} meals to your shopping list?`,
+              `Add ingredients from ${weeklyPlans.length} ${weeklyPlans.length === 1 ? 'meal' : 'meals'} to your shopping list?`,
               processAdd
           );
       } else {
@@ -192,7 +170,7 @@ const MealPlanner: React.FC<MealPlannerProps> = ({ onOpenMenu, allRecipes, showT
                             {/* Slots */}
                             {(['breakfast', 'lunch', 'dinner'] as const).map(slot => {
                                 const plan = getPlanFor(dateStr, slot);
-                                const recipe = plan ? allRecipes.find(r => r.id === plan.recipeId) : null;
+                                const recipe = plan ? findRecipeById(allRecipes, plan.recipeId) : null;
                                 
                                 return (
                                     <div key={slot} className="flex flex-col">

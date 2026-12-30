@@ -4,7 +4,9 @@ import { ShoppingItem } from '../types';
 import * as db from '../services/db';
 import OnThisDevice from './OnThisDevice';
 import { v4 as uuidv4 } from 'uuid';
-import { formatFraction, normalizeIngredient } from '../utils/format';
+import { normalizeIngredient } from '../utils/format';
+import { parseAmount } from '../utils/amounts';
+import { describeListItem, formatListItem } from '../utils/shopping';
 import Checkbox from './Checkbox';
 
 interface ShoppingListProps {
@@ -43,27 +45,11 @@ const ShoppingList: React.FC<ShoppingListProps> = ({ onOpenMenu, allTags, pinned
   const [newItemUnit, setNewItemUnit] = useState('');
   const [newItemItem, setNewItemItem] = useState('');
 
-  const parseAmount = (val: string | number): number => {
-    if (typeof val === 'number') return val;
-    if (!val) return 0;
-    const str = val.trim();
-    if (str.includes('/')) {
-        const parts = str.split(' ');
-        if (parts.length === 2) {
-            const whole = parseFloat(parts[0]);
-            const [num, den] = parts[1].split('/').map(Number);
-            return !isNaN(whole) && !isNaN(num) && !isNaN(den) && den !== 0 ? whole + (num / den) : 0;
-        } else {
-            const [num, den] = str.split('/').map(Number);
-            return !isNaN(num) && !isNaN(den) && den !== 0 ? num / den : 0;
-        }
-    }
-    const parsed = parseFloat(str);
-    return isNaN(parsed) ? 0 : parsed;
-  };
-
   useEffect(() => {
     loadItems();
+    // The missing ingredients banner can add to the list while it's open
+    window.addEventListener('shopping-updated', loadItems);
+    return () => window.removeEventListener('shopping-updated', loadItems);
   }, []);
 
   const addItem = async (e: React.FormEvent) => {
@@ -243,9 +229,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({ onOpenMenu, allTags, pinned
 
     const text = sortedCombinedItems.map(item => {
       // Format nicely: "2 cups Flour" or "Onions (x2)"
-      return item.unit 
-          ? `${formatFraction(item.qty)} ${item.unit} ${item.text}` 
-          : `${item.text}${item.qty > 1 ? ` (x${formatFraction(item.qty)})` : ''}`;
+      return formatListItem(item.qty, item.unit, item.text);
     }).join('\n');
 
     try {
@@ -412,7 +396,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({ onOpenMenu, allTags, pinned
                             <div className="flex-1 flex items-center gap-3 cursor-pointer" onClick={() => toggleItem(item)}>
                                 <CustomCheckbox checked={item.isChecked} onChange={() => toggleItem(item)} />
                                 <span className={`flex-1 text-text-main dark:text-gray-200 font-medium group-hover:text-forest-green dark:group-hover:text-accent-herb transition-colors ${item.isChecked ? 'line-through opacity-60' : ''}`}>
-                                {item.text}
+                                {describeListItem(item)}
                                 </span>
                             </div>
                             <button 
@@ -443,8 +427,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({ onOpenMenu, allTags, pinned
                         </div>
                         <div className="flex-1 flex flex-col cursor-pointer" onClick={() => toggleCombinedItem(item)}>
                             <span className={`text-text-main dark:text-gray-200 font-bold group-hover:text-forest-green dark:group-hover:text-accent-herb transition-colors ${item.isChecked ? 'line-through opacity-60' : ''}`}>
-                                {/* Format quantity nicely */}
-                                {item.unit ? `${formatFraction(item.qty)} ${item.unit} ${item.text}` : `${item.text}${item.qty > 1 ? ` (x${formatFraction(item.qty)})` : ''}`}
+                                {formatListItem(item.qty, item.unit, item.text)}
                             </span>
                             {item.sourceRecipeNames.size > 0 && (
                                 <span className="text-xs text-text-secondary dark:text-gray-500 mt-0.5">

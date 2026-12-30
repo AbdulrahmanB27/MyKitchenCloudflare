@@ -948,6 +948,12 @@ export const upsertShoppingItem = async (item: ShoppingItem) => {
     // Local only - no sync
 };
 
+// Several at once, so the app only reloads once
+export const upsertShoppingItems = async (items: ShoppingItem[]) => {
+    for (const item of items) await idb.put(STORE_SHOPPING, item);
+    window.dispatchEvent(new Event('shopping-updated'));
+};
+
 export const deleteShoppingItem = async (id: string) => {
     await idb.remove(STORE_SHOPPING, id);
     window.dispatchEvent(new Event('shopping-updated'));

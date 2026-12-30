@@ -130,7 +130,7 @@ const MealPlanner: React.FC<MealPlannerProps> = ({ onOpenMenu, allRecipes, showT
         <div className="max-w-7xl mx-auto space-y-6">
             
             {/* Header. It stays in view on a phone, where the page opens at today */}
-            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 max-md:sticky max-md:top-0 max-md:z-20 max-md:-mx-4 max-md:-mt-4 max-md:px-4 max-md:py-3 max-md:border-b border-border-thin dark:border-border-dark bg-bg-white dark:bg-bg-dark">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 max-md:sticky max-md:-top-4 max-md:z-20 max-md:-mx-4 max-md:-mt-4 max-md:px-4 max-md:py-3 max-md:border-b border-border-thin dark:border-border-dark bg-bg-white dark:bg-bg-dark">
                  <div className="flex items-center gap-4">
                      <button onClick={onOpenMenu} aria-label="Menu" className="md:hidden p-2 rounded-full hover:bg-bg-subtle dark:hover:bg-white/10">
                          <Menu size={24} />

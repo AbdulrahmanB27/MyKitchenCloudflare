@@ -4,6 +4,7 @@ import { Recipe, MealPlan, Ingredient } from '../types';
 import { sanitize } from '../utils/validation';
 import { addDays, getStartOfWeek, toLocalDateKey } from '../utils/dates';
 import * as db from '../services/db';
+import OnThisDevice from './OnThisDevice';
 import { v4 as uuidv4 } from 'uuid';
 import { ChevronLeft, ChevronRight, Plus, Calendar, Search, Trash2, ShoppingCart } from 'lucide-react';
 
@@ -151,7 +152,7 @@ const MealPlanner: React.FC<MealPlannerProps> = ({ onOpenMenu, allRecipes, showT
                      </button>
                      <div>
                          <h1 className="text-2xl font-bold font-display text-text-main dark:text-white">Meal Calendar</h1>
-                         <p className="text-sm text-text-secondary">Plan your week ahead</p>
+                         <OnThisDevice />
                      </div>
                  </div>
                  

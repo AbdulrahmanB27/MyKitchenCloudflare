@@ -593,6 +593,12 @@ export const syncDown = async () => {
                         ...latest,
                         tenantIds: tenantIds
                     };
+                    if (local) {
+                        // These belong to this device, whoever edited the recipe last
+                        merged.favorite = local.favorite;
+                        merged.averageRating = local.averageRating;
+                        merged.reviewCount = local.reviewCount;
+                    }
                     
                     await idb.put(STORE_RECIPES, merged);
                 }
@@ -867,8 +873,9 @@ export const upsertRecipe = async (recipe: Recipe, options?: { localOnly?: boole
         recipe.familyId = currentFamilyId;
     }
 
-    // Always ensure the local recipe has the latest timestamp when saving
-    recipe.updatedAt = Date.now();
+    // Always ensure the local recipe has the latest timestamp when saving. A favorite or a rating stays on this device,
+    // so it doesn't count: with a new timestamp, this copy would hide a family member's later edit.
+    recipe.updatedAt = options?.localOnly && recipe.updatedAt ? recipe.updatedAt : Date.now();
 
     await idb.put(STORE_RECIPES, recipe);
     

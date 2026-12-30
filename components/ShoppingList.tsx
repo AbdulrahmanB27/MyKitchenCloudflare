@@ -2,6 +2,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { ShoppingItem } from '../types';
 import * as db from '../services/db';
+import OnThisDevice from './OnThisDevice';
 import { v4 as uuidv4 } from 'uuid';
 import { formatFraction, normalizeIngredient } from '../utils/format';
 import Checkbox from './Checkbox';
@@ -278,7 +279,8 @@ const ShoppingList: React.FC<ShoppingListProps> = ({ onOpenMenu, allTags, pinned
         <div className="flex flex-col gap-6">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-border-thin dark:border-border-dark">
             <div className="flex flex-col gap-1">
-                <h2 className="text-3xl font-bold tracking-tight text-text-main dark:text-white font-display">Shopping List</h2>
+                <h2 className="hidden md:block text-3xl font-bold tracking-tight text-text-main dark:text-white font-display">Shopping List</h2>
+                <OnThisDevice />
                 <div className="flex gap-2 text-sm mt-1">
                     <button 
                          onClick={() => setViewMode('combined')}

@@ -6,15 +6,18 @@ import { v4 as uuidv4 } from 'uuid';
 import * as db from '../services/db';
 import { sanitize, isNotEmpty, isValidUrl } from '../utils/validation';
 import { prepareImage } from '../utils/image';
+import { parseAmount, parseTimeRange } from '../utils/amounts';
+import { parseRecipeText } from '../utils/recipeText';
 import Checkbox from './Checkbox';
 import { DragDropContext, Droppable, Draggable, DropResult } from '@hello-pangea/dnd';
 
 interface RecipeFormProps {
   initialData?: Recipe | null;
   mergedSiblings?: Recipe[];
-  onSave: (recipe: Recipe) => void;
+  onSave: (recipe: Recipe) => Promise<boolean>; // false when it isn't saved yet, for example while signing in
   onDelete?: (id: string) => void;
   onClose: () => void;
+  isCovered?: boolean; // Another dialog is open on top, so Escape belongs to that one
 }
 
 // Local form type allowing string input for amounts (e.g. "1/2")
@@ -35,7 +38,7 @@ interface InstructionBlock {
     steps: Instruction[];
 }
 
-const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [], onSave, onDelete, onClose }) => {
+const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [], onSave, onDelete, onClose, isCovered }) => {
   const INPUT_CLASS = "w-full px-3 py-2 rounded-lg border border-border-thin dark:border-border-dark bg-bg-subtle dark:bg-card-dark/50 text-text-main dark:text-text-main-dark font-sans outline-none focus:ring-2 focus:ring-forest-green dark:focus:ring-accent-herb transition-all placeholder:text-text-secondary/50";
   const LABEL_CLASS = "block text-sm font-bold text-text-secondary mb-1 dark:text-accent-herb/80";
 
@@ -112,10 +115,12 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
   // Toast State
   const [toast, setToast] = useState<{ message: string, visible: boolean, type?: 'success' | 'error' }>({ message: '', visible: false, type: 'success' });
   const [showDraftPrompt, setShowDraftPrompt] = useState(false);
+  const [showLeavePrompt, setShowLeavePrompt] = useState(false);
+  const isSavedRef = useRef(false);
 
   // Draft Management
-  const saveDraft = () => {
-    const draft = {
+  const draftKey = db.recipeDraftKey(initialData?.id);
+  const draft = {
       formData,
       ingredientBlocks,
       instructionBlocks,
@@ -125,16 +130,29 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
       cookTimeStr,
       targetFamilyId,
       additionalSyncFamilyIds: Array.from(additionalSyncFamilyIds)
-    };
-    db.safeSetItem(initialData ? `mykitchen_recipe_draft_${initialData.id}` : 'mykitchen_recipe_draft_new', JSON.stringify(draft));
+  };
+  const draftText = JSON.stringify(draft);
+  const cleanDraftText = useRef<string | null>(null); // The form as it was opened. null until it has loaded.
+  const [loadCount, setLoadCount] = useState(0);
+  const isDirty = cleanDraftText.current !== null && draftText !== cleanDraftText.current;
+
+  const saveDraft = () => {
+    if (db.safeSetItem(draftKey, draftText)) return;
+    // Photos can be too big for the browser's storage. The words matter more, so save those without them.
+    const withoutPhoto = <T extends { image?: string }>(item: T): T => item.image?.startsWith('data:') ? { ...item, image: '' } : item;
+    db.safeSetItem(draftKey, JSON.stringify({
+        ...draft,
+        formData: withoutPhoto(formData),
+        instructionBlocks: instructionBlocks.map(b => ({ ...b, steps: b.steps.map(withoutPhoto) }))
+    }));
   };
 
   const clearDraft = () => {
-    db.safeRemoveItem(initialData ? `mykitchen_recipe_draft_${initialData.id}` : 'mykitchen_recipe_draft_new');
+    db.safeRemoveItem(draftKey);
   };
 
   const restoreDraft = () => {
-    const draftStr = db.safeGetItem(initialData ? `mykitchen_recipe_draft_${initialData.id}` : 'mykitchen_recipe_draft_new');
+    const draftStr = db.safeGetItem(draftKey);
     if (draftStr) {
       try {
         const draft = JSON.parse(draftStr);
@@ -155,16 +173,41 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
   };
 
   const hasDraft = () => {
-    return !!db.safeGetItem(initialData ? `mykitchen_recipe_draft_${initialData.id}` : 'mykitchen_recipe_draft_new');
+    return !!db.safeGetItem(draftKey);
+  };
+
+  // Save a draft only once something changed, and never over a draft the person hasn't answered about yet
+  const shouldSaveDraft = isDirty && !showDraftPrompt;
+  useEffect(() => {
+    if (loadCount > 0) cleanDraftText.current = draftText;
+  }, [loadCount]);
+  useEffect(() => {
+    if (!shouldSaveDraft) return;
+    const timeout = setTimeout(saveDraft, 1000);
+    return () => clearTimeout(timeout);
+  }, [draftText, shouldSaveDraft]);
+
+  // The phone's back button closes the form without asking, so the last second of typing is saved here
+  const saveDraftOnLeave = useRef<(() => void) | null>(null);
+  saveDraftOnLeave.current = shouldSaveDraft ? saveDraft : null;
+  useEffect(() => () => { if (!isSavedRef.current) saveDraftOnLeave.current?.(); }, []);
+
+  const requestClose = () => {
+    if (isDirty && !isSaving) setShowLeavePrompt(true);
+    else onClose();
   };
 
   useEffect(() => {
-    // Don't save draft on initial load before state is set
-    const timeout = setTimeout(() => {
-      saveDraft();
-    }, 1000);
-    return () => clearTimeout(timeout);
-  }, [formData, ingredientBlocks, instructionBlocks, rawTags, rawCookware, prepTimeStr, cookTimeStr, targetFamilyId, additionalSyncFamilyIds]);
+    const handleEscape = (e: KeyboardEvent) => {
+        if (e.key !== 'Escape' || e.defaultPrevented || isCovered) return;
+        if (showLeavePrompt) setShowLeavePrompt(false);
+        else if (showJsonModal) setShowJsonModal(false);
+        else if (isFamilySelectorOpen || isCourseSelectorOpen) { setIsFamilySelectorOpen(false); setIsCourseSelectorOpen(false); }
+        else requestClose();
+    };
+    window.addEventListener('keydown', handleEscape);
+    return () => window.removeEventListener('keydown', handleEscape);
+  });
 
   const showToast = (message: string, type: 'success' | 'error' = 'success') => {
       setToast({ message, visible: true, type });
@@ -360,109 +403,22 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
             setShowDraftPrompt(true);
         }
     }
-  }, [initialData, currentFamilyId, pinnedFamilyId]);
+    setLoadCount(count => count + 1);
+    // Only when another recipe opens. Signing in while the form is open must not reset what was typed.
+  }, [initialData]);
 
-  // --- Text Parser Logic ---
-  const parseRecipeText = (text: string): Partial<Recipe> | null => {
-      const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
-      if (lines.length === 0) return null;
-
-      const recipe: Partial<Recipe> = {
-          name: lines[0], // Assume first line is title
-          ingredients: [],
-          instructions: [],
-          components: []
-      };
-
-      let mode: 'meta' | 'ingredients' | 'instructions' = 'meta';
-      const ingredients: Ingredient[] = [];
-      const instructions: Instruction[] = [];
-
-      const unitRegex = /^(cup|cups|tbsp|tsp|tablespoon|teaspoon|g|gram|grams|oz|ounce|ounces|lb|lbs|pound|pounds|ml|l|liter|liters|pint|qt|quart|gal|gallon|can|package|pkg|bunch|clove|cloves|slice|slices)\.?$/i;
-
-      for (let i = 1; i < lines.length; i++) {
-          const line = lines[i];
-          const lowerLine = line.toLowerCase();
-
-          // Detect Section Headers
-          if (lowerLine.includes('ingredient')) {
-              mode = 'ingredients';
-              continue;
-          } else if (lowerLine.includes('instruction') || lowerLine.includes('preparation') || lowerLine.includes('method') || lowerLine === 'steps') {
-              mode = 'instructions';
-              continue;
-          }
-
-          if (mode === 'meta') {
-              // Try to parse meta data
-              const prepMatch = line.match(/prep:?\s*(\d+)/i);
-              if (prepMatch) recipe.prepTime = parseInt(prepMatch[1]);
-              
-              const cookMatch = line.match(/cook:?\s*(\d+)/i);
-              if (cookMatch) recipe.cookTime = parseInt(cookMatch[1]);
-              
-              const servingsMatch = line.match(/servings:?\s*(\d+)/i);
-              if (servingsMatch) recipe.servings = parseInt(servingsMatch[1]);
-          } else if (mode === 'ingredients') {
-              // Heuristic Ingredient Parsing
-              // Remove bullets
-              const cleanLine = line.replace(/^[\u2022\u00b7\-\*]\s*/, '').trim();
-              
-              // Try to split by space to find amount/unit
-              const parts = cleanLine.split(' ');
-              let amountStr = '';
-              let unitStr = '';
-              let itemStr = '';
-
-              // Check first part for number/fraction
-              const firstPart = parts[0];
-              const isNumber = /^(\d+([\.,]\d+)?|(\d+\/)?\d+)$/.test(firstPart); // simplified fraction check
-              
-              if (isNumber) {
-                  amountStr = firstPart;
-                  // Check second part for unit
-                  if (parts.length > 1 && unitRegex.test(parts[1])) {
-                      unitStr = parts[1];
-                      itemStr = parts.slice(2).join(' ');
-                  } else {
-                      itemStr = parts.slice(1).join(' ');
-                  }
-              } else {
-                  itemStr = cleanLine;
-              }
-
-              // Simple fraction to decimal conversion for storage
-              let amountVal = 0;
-              if (amountStr) {
-                  if (amountStr.includes('/')) {
-                      const [n, d] = amountStr.split('/').map(Number);
-                      amountVal = n / d;
-                  } else {
-                      amountVal = parseFloat(amountStr);
-                  }
-              }
-
-              ingredients.push({
-                  id: uuidv4(),
-                  amount: amountVal || 0, // Store 0 if parse fail, user can fix
-                  unit: unitStr,
-                  item: itemStr
-              });
-
-          } else if (mode === 'instructions') {
-              // Remove numbering (e.g. "1. Mix")
-              const cleanLine = line.replace(/^\d+[\.\)]\s*/, '').trim();
-              instructions.push({
-                  id: uuidv4(),
-                  text: cleanLine
-              });
-          }
-      }
-
-      if (ingredients.length > 0) recipe.ingredients = ingredients;
-      if (instructions.length > 0) recipe.instructions = instructions;
-
-      return recipe;
+  // Fills the form from pasted text, and keeps what's already typed where the text says nothing
+  const importRecipeText = (text: string): boolean => {
+      const textRecipe = parseRecipeText(text);
+      if (!textRecipe?.ingredients && !textRecipe?.instructions) return false;
+      const isPrivate = targetFamilyId === 'private';
+      loadRecipeData({
+          ...getRecipeObject(),
+          familyId: isPrivate ? undefined : targetFamilyId,
+          tenantIds: isPrivate ? [] : [targetFamilyId, ...additionalSyncFamilyIds],
+          ...textRecipe
+      });
+      return true;
   };
 
   const processImportedData = (data: any) => {
@@ -521,49 +477,13 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
                   showToast("Imported recipe from clipboard JSON", 'success');
               } catch (e) {
                   // Not JSON, try Text Parsing
-                  const textRecipe = parseRecipeText(text);
-                  if (textRecipe && (textRecipe.ingredients?.length || textRecipe.instructions?.length)) {
-                      // Merge with default form data to ensure structure
-                      const merged = { ...formData, ...textRecipe };
-                      // Ensure IDs
-                      loadRecipeData(merged as Recipe);
-                      showToast("Imported recipe from clipboard text", 'success');
-                  }
+                  if (importRecipeText(text)) showToast("Imported recipe from clipboard text", 'success');
               }
           }
       };
       window.addEventListener('paste', handlePaste);
       return () => window.removeEventListener('paste', handlePaste);
-  }, [isUploading, initialData, formData]);
-
-  const parseTimeInput = (val: string) => {
-      const parts = val.split('-').map(s => parseInt(s.trim()));
-      if (parts.length === 2 && !isNaN(parts[0]) && !isNaN(parts[1])) {
-          return { min: parts[0], max: parts[1] };
-      }
-      const single = parseInt(val);
-      if (!isNaN(single)) return { min: single, max: undefined };
-      return { min: 0, max: undefined };
-  };
-
-  const parseAmount = (val: string | number): number => {
-    if (typeof val === 'number') return val;
-    if (!val) return 0;
-    const str = val.trim();
-    if (str.includes('/')) {
-        const parts = str.split(' ');
-        if (parts.length === 2) {
-            const whole = parseFloat(parts[0]);
-            const [num, den] = parts[1].split('/').map(Number);
-            return !isNaN(whole) && !isNaN(num) && !isNaN(den) && den !== 0 ? whole + (num / den) : 0;
-        } else {
-            const [num, den] = str.split('/').map(Number);
-            return !isNaN(num) && !isNaN(den) && den !== 0 ? num / den : 0;
-        }
-    }
-    const parsed = parseFloat(str);
-    return isNaN(parsed) ? 0 : parsed;
-  };
+  });
 
   const getRecipeObject = () => {
     const flatIngredients: Ingredient[] = [];
@@ -603,8 +523,8 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
     const parseNum = (val: any) => (val === '' || val === undefined) ? 0 : Number(val);
     const parseOptionalNum = (val: any) => (val === '' || val === undefined) ? undefined : Number(val);
 
-    const prep = parseTimeInput(prepTimeStr);
-    const cook = parseTimeInput(cookTimeStr);
+    const prep = parseTimeRange(prepTimeStr);
+    const cook = parseTimeRange(cookTimeStr);
 
     const recipeId = initialData?.id || uuidv4();
 
@@ -630,6 +550,7 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
       cookTimeMax: cook.max,
       servings: parseNum(formData.servings) || 1, 
       nutrition: {
+          ...formData.nutrition,
           calories: parseOptionalNum(formData.nutrition?.calories),
           protein: parseOptionalNum(formData.nutrition?.protein),
           carbs: parseOptionalNum(formData.nutrition?.carbs),
@@ -848,8 +769,13 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
             const extraSyncCount = additionalSyncFamilyIds.size;
             showToast(`Recipe transferred to ${targetName}${extraSyncCount > 0 ? ` and synced to ${extraSyncCount} other families` : ''}.`, 'success');
         }
-        clearDraft();
-        onSave(recipe); 
+        // The draft goes only once the recipe is really saved
+        if (await onSave(recipe)) {
+            isSavedRef.current = true;
+            clearDraft();
+        } else {
+            setIsSaving(false);
+        }
     } catch (err: any) {
         console.error(err);
         showToast(`Failed to save: ${err.message}`, 'error');
@@ -930,11 +856,8 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
           processImportedData(imported);
       } catch (e) {
           // Attempt Text
-          const textRecipe = parseRecipeText(jsonText);
-          if (textRecipe && (textRecipe.ingredients?.length || textRecipe.instructions?.length)) {
-              loadRecipeData({ ...formData, ...textRecipe } as Recipe);
-          } else {
-              showToast("Could not detect valid JSON or recognized recipe text format.", 'error');
+          if (!importRecipeText(jsonText)) {
+              showToast("No recipe found. The text needs a line that says Ingredients or Instructions.", 'error');
               return;
           }
       }
@@ -1039,7 +962,7 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
 
   return (
     <div className="fixed inset-0 z-[150] flex items-center justify-center sm:p-6">
-      <div className="absolute inset-0 bg-background-dark/80 backdrop-blur-sm" onClick={onClose}></div>
+      <div className="absolute inset-0 bg-background-dark/80 backdrop-blur-sm" onClick={requestClose}></div>
       <form onSubmit={handleSubmit} onKeyDown={handleKeyDown} className="relative w-full h-full sm:h-auto max-w-4xl bg-white dark:bg-card-dark sm:rounded-2xl shadow-xl flex flex-col sm:max-h-[90vh] border-x border-border-thin dark:border-border-dark overflow-hidden">
         <div className="flex items-center justify-between p-4 md:p-6 border-b border-border-thin dark:border-border-dark">
           <h2 className="text-xl font-bold text-text-main dark:text-text-main-dark">{initialData ? 'Edit Recipe' : 'Add New Recipe'}</h2>
@@ -1059,7 +982,7 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
                       <button type="button" onClick={handleCopyJson} className="p-2 text-text-secondary hover:text-forest-green dark:hover:text-accent-herb transition-colors" title="Copy Recipe JSON"><Copy size={20} /></button>
                   )}
               </div>
-              <button type="button" onClick={onClose} className="p-2 hover:bg-bg-subtle dark:hover:bg-white/10 rounded-full transition-colors"><X size={20} className="text-text-secondary" /></button>
+              <button type="button" onClick={requestClose} aria-label="Close" className="p-2 hover:bg-bg-subtle dark:hover:bg-white/10 rounded-full transition-colors"><X size={20} className="text-text-secondary" /></button>
           </div>
         </div>
         
@@ -1576,7 +1499,7 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
 
           <div className="flex flex-col sm:flex-row gap-4 sm:items-center w-full sm:w-auto ml-auto">
               <div className="flex gap-3 w-full sm:w-auto">
-                <button type="button" onClick={onClose} className="flex-1 sm:flex-none px-5 py-2 rounded-lg border border-border-thin dark:border-border-dark hover:bg-bg-subtle dark:hover:bg-white/5 transition-colors">Cancel</button>
+                <button type="button" onClick={requestClose} className="flex-1 sm:flex-none px-5 py-2 rounded-lg border border-border-thin dark:border-border-dark hover:bg-bg-subtle dark:hover:bg-white/5 transition-colors">Cancel</button>
                 <button type="submit" disabled={isUploading || isSaving} className="flex-1 sm:flex-none px-5 py-2 rounded-lg bg-forest-green dark:bg-accent-herb text-white font-bold flex items-center justify-center gap-2 disabled:opacity-50 shadow-lg shadow-black/10 hover:shadow-black/20 transition-all">
                     {isSaving ? <Loader size={18} className="animate-spin"/> : <Save size={18} />} 
                     Save
@@ -1600,13 +1523,27 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
                         autoFocus
                     />
                     <div className="flex justify-end gap-3">
-                        <button onClick={() => setShowJsonModal(false)} className="px-4 py-2 rounded-lg text-text-secondary hover:bg-bg-subtle dark:hover:bg-white/5">Cancel</button>
-                        <button onClick={handleTextImport} className="px-4 py-2 bg-forest-green dark:bg-accent-herb text-white dark:text-black rounded-lg font-bold hover:opacity-90 transition-opacity">Import</button>
+                        <button type="button" onClick={() => setShowJsonModal(false)} className="px-4 py-2 rounded-lg text-text-secondary hover:bg-bg-subtle dark:hover:bg-white/5">Cancel</button>
+                        <button type="button" onClick={handleTextImport} className="px-4 py-2 bg-forest-green dark:bg-accent-herb text-white dark:text-black rounded-lg font-bold hover:opacity-90 transition-opacity">Import</button>
                     </div>
                 </div>
             </div>
         )}
       </form>
+
+      {/* Leaving with changes */}
+      {showLeavePrompt && (
+          <div className="fixed inset-0 z-[190] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+              <div role="alertdialog" aria-modal="true" aria-labelledby="leave-form-title" className="bg-white dark:bg-card-dark p-6 rounded-2xl w-full max-w-sm shadow-2xl border border-border-thin dark:border-border-dark">
+                  <h3 id="leave-form-title" className="text-lg font-bold text-text-main dark:text-white">Leave without saving?</h3>
+                  <p className="text-sm text-text-secondary dark:text-text-secondary-dark mt-2">{showDraftPrompt ? "The draft from last time is kept, but what you changed just now isn't." : "Your changes stay on this device as a draft, and you can restore them next time you open this."}</p>
+                  <div className="flex gap-3 mt-6">
+                      <button type="button" autoFocus onClick={() => setShowLeavePrompt(false)} className="flex-1 py-2.5 rounded-xl bg-forest-green dark:bg-accent-herb text-white dark:text-black font-bold">Keep editing</button>
+                      <button type="button" onClick={() => { if (!showDraftPrompt) saveDraft(); onClose(); }} className="flex-1 py-2.5 rounded-xl border border-border-thin dark:border-border-dark font-bold text-text-main dark:text-white">Leave</button>
+                  </div>
+              </div>
+          </div>
+      )}
 
       {/* Toast Notification */}
       {toast.visible && (

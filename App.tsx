@@ -150,8 +150,8 @@ const App: React.FC = () => {
   const [upcomingMissingRecipes, setUpcomingMissingRecipes] = useState<Recipe[]>([]);
   const [isBannerDismissed, setIsBannerDismissed] = useState(false);
   
-  // State to hold a recipe that is waiting for authentication to be saved
-  const [pendingRecipeSave, setPendingRecipeSave] = useState<Recipe | null>(null);
+  // A recipe that is waiting for a sign-in to be saved, and how to tell the form what came of it
+  const pendingSave = useRef<{ recipe: Recipe, finish: (saved: boolean) => void } | null>(null);
 
   // Toast State
   const [toast, setToast] = useState<{ message: string, visible: boolean, type?: 'success' | 'error' }>({ message: '', visible: false, type: 'success' });
@@ -321,18 +321,15 @@ const App: React.FC = () => {
           return;
         }
         if (showAuthModal) {
-          setShowAuthModal(false);
+          closeAuthModal();
           return;
         }
         if (showExportModal) {
           setShowExportModal(false);
           return;
         }
-        if (isFormOpen || editingRecipe) {
-          setIsFormOpen(false);
-          setEditingRecipe(null);
-          return;
-        }
+        // The recipe form handles Escape itself, because it may hold changes that aren't saved
+        if (isFormOpen || editingRecipe) return;
         if (activeRecipeId) {
           setActiveRecipeId(null);
           return;
@@ -906,24 +903,29 @@ const App: React.FC = () => {
       await loadData();
       setIsFormOpen(false);
       setEditingRecipe(null);
-      setPendingRecipeSave(null);
   };
 
-  const handleSaveRecipe = async (recipe: Recipe) => {
+  const handleSaveRecipe = async (recipe: Recipe): Promise<boolean> => {
     if (recipe.shareToFamily && !db.hasAuthToken()) {
-        setPendingRecipeSave(recipe);
         setAuthModalView('login');
         setShowAuthModal(true);
-        return;
+        return new Promise(finish => { pendingSave.current = { recipe, finish }; });
     }
     await performSave(recipe);
+    return true;
   };
 
   const handleAuthSuccess = () => {
-      if (pendingRecipeSave) {
-          performSave(pendingRecipeSave);
-      }
+      const waiting = pendingSave.current;
+      pendingSave.current = null;
+      if (waiting) performSave(waiting.recipe).then(() => waiting.finish(true), () => waiting.finish(false));
       loadData(); 
+  };
+
+  const closeAuthModal = () => {
+      setShowAuthModal(false);
+      pendingSave.current?.finish(false);
+      pendingSave.current = null;
   };
 
   const handleToggleFavorite = async (e: React.MouseEvent | null, recipe: Recipe) => {
@@ -1608,6 +1610,7 @@ const App: React.FC = () => {
             onClose={() => { setIsFormOpen(false); setEditingRecipe(null); }} 
             onSave={handleSaveRecipe} 
             onDelete={handleDeleteRecipe}
+            isCovered={showDeleteModal || showAuthModal || modalState.isOpen}
         />
       )}
 
@@ -1660,7 +1663,7 @@ const App: React.FC = () => {
         </div>
       )}
 
-      {showAuthModal && <AuthModal showToast={showToast} showAlert={showAlert} showConfirm={showConfirm} initialFamilyName={authModalFamilyName} initialView={authModalView} onClose={() => { setShowAuthModal(false); setPendingRecipeSave(null); }} onSuccess={handleAuthSuccess} onBackup={() => setShowExportModal(true)} onRestore={handleImportClick} />}
+      {showAuthModal && <AuthModal showToast={showToast} showAlert={showAlert} showConfirm={showConfirm} initialFamilyName={authModalFamilyName} initialView={authModalView} onClose={closeAuthModal} onSuccess={handleAuthSuccess} onBackup={() => setShowExportModal(true)} onRestore={handleImportClick} />}
       {showSettingsModal && <SettingsModal onClose={() => setShowSettingsModal(false)} settings={settings} onUpdateSettings={handleUpdateSettings} />}
       {showExportModal && <ExportModal onClose={() => setShowExportModal(false)} onExport={handleExport} totalRecipes={recipes.length} />}
       {isRecipeSwipeMode && (

@@ -136,15 +136,18 @@ export const safeGetItem = (key: string): string | null => {
     }
 };
 
-export const safeSetItem = (key: string, value: string): void => {
+// Returns whether the value will still be there after a reload
+export const safeSetItem = (key: string, value: string): boolean => {
     if (!isLocalStorageAvailable) {
         memoryStorage[key] = value;
-        return;
+        return false;
     }
     try {
         window.localStorage.setItem(key, value);
+        return true;
     } catch (e) {
         memoryStorage[key] = value;
+        return false;
     }
 };
 
@@ -984,6 +987,10 @@ export const removeFromSyncQueue = async (id: string) => {
     await idb.removeFromSyncQueue(id);
     window.dispatchEvent(new Event('queue-updated'));
 };
+
+// --- Unsaved recipe drafts ---
+
+export const recipeDraftKey = (recipeId?: string) => recipeId ? `mykitchen_recipe_draft_${recipeId}` : 'mykitchen_recipe_draft_new';
 
 // --- Images ---
 

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, relative, sep } from 'node:path';
+import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { join, sep } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 
@@ -12,9 +12,9 @@ const offlineFile = (): Plugin => ({
   name: 'offline-file',
   apply: 'build',
   writeBundle({ dir }) {
-    const files = readdirSync(dir!, { recursive: true, withFileTypes: true })
-      .filter(entry => entry.isFile())
-      .map(entry => relative(dir!, join(entry.parentPath, entry.name)).split(sep).join('/'))
+    const files = (readdirSync(dir!, { recursive: true }) as string[])
+      .filter(file => statSync(join(dir!, file)).isFile())
+      .map(file => file.split(sep).join('/'))
       .filter(file => !NOT_OFFLINE.test(file))
       .sort();
     const version = createHash('sha256');

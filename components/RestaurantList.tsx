@@ -1003,7 +1003,7 @@ const RestaurantList: React.FC<RestaurantListProps> = ({ onOpenMenu, showToast, 
                                         </div>
                                         <div className="p-5 flex flex-col flex-1">
                                             <div className="flex justify-between items-start gap-2 mb-1">
-                                                <h3 className="text-text-main dark:text-white text-xl font-display font-bold leading-tight group-hover:text-forest-green dark:group-hover:text-accent-herb transition-colors">{r.name}</h3>
+                                                <h3 className="text-text-main dark:text-white text-xl font-display font-bold leading-tight group-hover:text-forest-green dark:group-hover:text-accent-herb transition-colors"><button className="text-left cursor-pointer">{r.name}</button></h3>
                                                 <span className="text-text-main dark:text-gray-400 font-bold text-sm">{r.price}</span>
                                             </div>
                                             <p className="text-text-secondary text-sm mb-4 line-clamp-2">{r.notes || "No notes available."}</p>
@@ -1061,10 +1061,10 @@ const RestaurantList: React.FC<RestaurantListProps> = ({ onOpenMenu, showToast, 
                                             </div>
                                             <div className="max-h-40 overflow-y-auto border border-border-thin dark:border-border-dark rounded-xl p-2 bg-bg-subtle dark:bg-bg-dark custom-scrollbar">
                                                 {visibleRestaurants.map(r => (
-                                                    <div key={r.id} onClick={() => toggleSelect(r.id)} className={`flex items-center gap-2 p-2 rounded cursor-pointer ${selection.has(r.id) ? 'bg-forest-green/10 dark:bg-accent-herb/10 text-forest-green dark:text-accent-herb' : 'text-text-secondary'}`}>
-                                                        <div className={`size-4 rounded-full border ${selection.has(r.id) ? 'bg-forest-green dark:bg-accent-herb border-forest-green dark:border-accent-herb' : 'border-gray-400'}`}></div>
+                                                    <button key={r.id} onClick={() => toggleSelect(r.id)} aria-pressed={selection.has(r.id)} className={`w-full flex items-center text-left gap-2 p-2 rounded cursor-pointer ${selection.has(r.id) ? 'bg-forest-green/10 dark:bg-accent-herb/10 text-forest-green dark:text-accent-herb' : 'text-text-secondary'}`}>
+                                                        <span className={`size-4 shrink-0 rounded-full border ${selection.has(r.id) ? 'bg-forest-green dark:bg-accent-herb border-forest-green dark:border-accent-herb' : 'border-gray-400'}`}></span>
                                                         <span className="text-sm font-bold truncate">{r.name}</span>
-                                                    </div>
+                                                    </button>
                                                 ))}
                                             </div>
                                         </section>

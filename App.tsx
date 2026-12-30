@@ -957,7 +957,7 @@ const App: React.FC = () => {
 
       {/* Sidebar */}
       <aside 
-        className={`fixed md:relative inset-y-0 left-0 z-[100] transform transition-all duration-300 border-r border-border-thin dark:border-border-dark bg-sidebar-mint dark:bg-sidebar-dark flex flex-col ${isMobileMenuOpen ? 'translate-x-0 w-72 shadow-2xl' : '-translate-x-full md:translate-x-0'} ${isSidebarCollapsed ? 'md:w-20' : 'md:w-72'}`}
+        className={`fixed md:relative inset-y-0 left-0 z-[100] transform transition-all duration-300 border-r border-border-thin dark:border-border-dark bg-sidebar-mint dark:bg-sidebar-dark flex flex-col ${isMobileMenuOpen ? 'translate-x-0 w-72 shadow-2xl' : '-translate-x-full md:translate-x-0 max-md:invisible'} ${isSidebarCollapsed ? 'md:w-20' : 'md:w-72'}`}
       >
         <div className="px-4 py-6 flex items-center justify-center h-24">
             {!isSidebarCollapsed ? (
@@ -1261,7 +1261,7 @@ const App: React.FC = () => {
                 {currentView === 'restaurants' && (settings.enableRestaurants ?? ENABLE_RESTAURANTS) && <RestaurantList showToast={showToast} showConfirm={showConfirm} showAlert={showAlert} onOpenMenu={() => setIsMobileMenuOpen(true)} />}
 
                 {currentView === 'recipes' && (
-                    <div className="flex-1 flex flex-col h-full overflow-hidden">
+                    <div className="flex-1 flex flex-col h-full overflow-hidden relative">
                         <div className="md:hidden p-4 flex items-center gap-3 bg-bg-white dark:bg-sidebar-dark border-b border-border-thin dark:border-border-dark sticky top-0 z-40">
                             <button onClick={() => setIsMobileMenuOpen(true)} aria-label="Menu" className="p-1 -ml-1 shrink-0 text-text-main dark:text-white">
                                 <Menu size={24} />

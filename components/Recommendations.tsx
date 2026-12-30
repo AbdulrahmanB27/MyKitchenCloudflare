@@ -339,7 +339,7 @@ const Recommendations: React.FC<RecommendationsProps> = ({ onOpenMenu, recipes, 
                                     </div>
                                 </div>
                                 <div className="p-4 flex-1 flex flex-col">
-                                    <h3 className="font-bold text-lg text-text-main dark:text-white line-clamp-1 mb-1">{recipe.name}</h3>
+                                    <h3 className="font-bold text-lg text-text-main dark:text-white line-clamp-1 mb-1"><button className="text-left cursor-pointer">{recipe.name}</button></h3>
                                     <div className="flex items-center gap-2 text-xs text-text-secondary mb-3">
                                         <Clock size={14} />
                                         {(recipe.prepTime || 0) + (recipe.cookTime || 0)} min

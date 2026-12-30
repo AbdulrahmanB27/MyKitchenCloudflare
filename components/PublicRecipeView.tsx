@@ -5,6 +5,7 @@ import { toListItem } from '../utils/shopping';
 import { User, ExternalLink, CookingPot, Lightbulb, Clock, Play, Share, Check, ShoppingCart, Copy, Link as LinkIcon, X, FileText, ArrowLeft, Utensils } from 'lucide-react';
 import CookMode from './CookMode';
 import Dialog from './Dialog';
+import Checkbox from './Checkbox';
 import * as db from '../services/db';
 
 interface PublicRecipeViewProps {
@@ -221,9 +222,12 @@ const PublicRecipeView: React.FC<PublicRecipeViewProps> = ({ recipeId, recipe: l
 
         return (
             <div className="flex items-start gap-3 w-full" onClick={() => handleToggleIngredient(globalIdx)}>
-                 <div className={`mt-1 w-5 h-5 rounded border flex items-center justify-center cursor-pointer transition-colors ${isChecked ? 'bg-forest-green dark:bg-accent-herb border-forest-green dark:border-accent-herb' : 'border-border-thin dark:border-border-dark'}`}>
-                    {isChecked && <Check size={14} className="text-white dark:text-black" />}
-                </div>
+                <Checkbox
+                    checked={isChecked}
+                    onChange={() => handleToggleIngredient(globalIdx)}
+                    ariaLabel={`${formatFraction(scaledAmount)} ${ing.unit || ''} ${ing.item}`.trim()}
+                    className="mt-1"
+                />
                 <span className={`flex-1 cursor-pointer ${isChecked ? 'opacity-50 line-through' : ''}`}>
                     <span className="font-bold text-forest-green dark:text-accent-herb mr-1">{formatFraction(scaledAmount)} {ing.unit}</span>
                     {secondaryText && <span className="text-text-secondary dark:text-gray-400 text-sm mr-1.5 font-medium">{secondaryText}</span>}

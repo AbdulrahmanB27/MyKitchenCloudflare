@@ -129,8 +129,8 @@ const MealPlanner: React.FC<MealPlannerProps> = ({ onOpenMenu, allRecipes, showT
     <div className="flex-1 overflow-y-auto p-4 md:p-8 bg-bg-white dark:bg-bg-dark">
         <div className="max-w-7xl mx-auto space-y-6">
             
-            {/* Header */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            {/* Header. It stays in view on a phone, where the page opens at today */}
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 max-md:sticky max-md:top-0 max-md:z-20 max-md:-mx-4 max-md:-mt-4 max-md:px-4 max-md:py-3 max-md:border-b border-border-thin dark:border-border-dark bg-bg-white dark:bg-bg-dark">
                  <div className="flex items-center gap-4">
                      <button onClick={onOpenMenu} aria-label="Menu" className="md:hidden p-2 rounded-full hover:bg-bg-subtle dark:hover:bg-white/10">
                          <Menu size={24} />
@@ -141,7 +141,7 @@ const MealPlanner: React.FC<MealPlannerProps> = ({ onOpenMenu, allRecipes, showT
                      </div>
                  </div>
                  
-                 <div className="flex items-center gap-2 bg-white dark:bg-card-dark p-1 rounded-lg border border-border-thin dark:border-border-dark shadow-sm">
+                 <div className="max-md:order-last max-md:w-full max-md:justify-between flex items-center gap-2 bg-white dark:bg-card-dark p-1 rounded-lg border border-border-thin dark:border-border-dark shadow-sm">
                      <button onClick={() => changeWeek(-1)} aria-label="Previous week" className="p-2 hover:bg-bg-subtle dark:hover:bg-white/10 rounded-md"><ChevronLeft size={20} /></button>
                      <span className="px-4 font-mono font-bold text-sm text-text-main dark:text-white">
                          {weekDays[0].toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} - {weekDays[6].toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
@@ -149,8 +149,8 @@ const MealPlanner: React.FC<MealPlannerProps> = ({ onOpenMenu, allRecipes, showT
                      <button onClick={() => changeWeek(1)} aria-label="Next week" className="p-2 hover:bg-bg-subtle dark:hover:bg-white/10 rounded-md"><ChevronRight size={20} /></button>
                  </div>
 
-                 <button onClick={addToShoppingList} className="btn-secondary flex items-center gap-2">
-                     <ShoppingCart size={16} /> Add Week to List
+                 <button onClick={addToShoppingList} aria-label="Add Week to List" className="flex items-center gap-2 px-3 py-2 rounded-lg bg-white dark:bg-card-dark border border-border-thin dark:border-border-dark text-sm font-medium text-text-main dark:text-white hover:bg-bg-subtle dark:hover:bg-white/5 transition-colors">
+                     <ShoppingCart size={16} /> <span className="sm:hidden">Add Week</span><span className="max-sm:hidden">Add Week to List</span>
                  </button>
             </div>
 
@@ -161,7 +161,7 @@ const MealPlanner: React.FC<MealPlannerProps> = ({ onOpenMenu, allRecipes, showT
                     const isToday = toLocalDateKey(new Date()) === dateStr;
                     
                     return (
-                        <div key={dateStr} ref={isToday ? todayRef : undefined} className={`flex flex-col gap-3 min-w-[140px] md:min-w-0 scroll-mt-4 ${isToday ? 'bg-forest-green/5 dark:bg-accent-herb/10 rounded-xl -m-2 p-2 ring-1 ring-forest-green/20 dark:ring-accent-herb/20' : ''}`}>
+                        <div key={dateStr} ref={isToday ? todayRef : undefined} className={`flex flex-col gap-3 min-w-[140px] md:min-w-0 max-md:scroll-mt-36 ${isToday ? 'bg-forest-green/5 dark:bg-accent-herb/10 rounded-xl -m-2 p-2 ring-1 ring-forest-green/20 dark:ring-accent-herb/20' : ''}`}>
                             {/* Day Header */}
                             <div className="text-center p-2 rounded-lg bg-white dark:bg-card-dark border border-border-thin dark:border-border-dark shadow-sm">
                                 <span className="block text-xs font-bold uppercase text-text-secondary">{day.toLocaleDateString(undefined, { weekday: 'short' })}</span>

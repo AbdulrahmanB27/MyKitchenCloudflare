@@ -4,8 +4,9 @@ import { Recipe, Instruction, Ingredient, Review } from '../types';
 import * as db from '../services/db';
 import { v4 as uuidv4 } from 'uuid';
 import CookMode from './CookMode';
-import { Play, Square, RotateCcw, Lightbulb, Bell, Clock, CookingPot, AlertCircle, ExternalLink, User, Share, Users, Check, X, Link as LinkIcon, FileText, Heart, UtensilsCrossed } from 'lucide-react';
+import { Play, Square, RotateCcw, Lightbulb, Bell, Clock, CookingPot, AlertCircle, ExternalLink, User, Share, Users, Check, X, Link as LinkIcon, FileText, Heart, UtensilsCrossed, Archive, ArchiveRestore, ArrowLeft, CirclePlay, Minus, Pencil, Plus, Refrigerator, Share2, ShoppingCart, Star, Utensils } from 'lucide-react';
 import Checkbox from './Checkbox';
+import Dialog from './Dialog';
 import { formatFraction } from '../utils/format';
 import { toListItem } from '../utils/shopping';
 import { removeTimer, startTimer, useTimers } from '../services/timers';
@@ -64,18 +65,6 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
       setCurrentServings(recipe.servings || 1);
     }
   }, [recipe]);
-
-  // Escape key listener for modals
-  useEffect(() => {
-    const handleEsc = (e: KeyboardEvent) => {
-        if (e.key === 'Escape') {
-            if (isShareOpen) setIsShareOpen(false);
-            if (isRatingOpen) setIsRatingOpen(false);
-        }
-    };
-    window.addEventListener('keydown', handleEsc);
-    return () => window.removeEventListener('keydown', handleEsc);
-  }, [isShareOpen, isRatingOpen]);
 
   // --- Grouping Logic for View ---
   const groupedIngredients = useMemo(() => {
@@ -395,20 +384,20 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
         {/* Sticky Header */}
         <header className="sticky top-0 z-50 flex w-full items-center justify-between border-b border-forest-green/20 dark:border-white/10 bg-white/95 dark:bg-bg-dark/95 backdrop-blur-md px-4 py-3 md:px-6">
             <div className="flex items-center gap-4">
-                <button onClick={onClose} className="p-2 -ml-2 rounded-full hover:bg-gray-100 dark:hover:bg-white/10 transition-colors">
-                    <span className="material-symbols-outlined">arrow_back</span>
+                <button aria-label="Back" onClick={onClose} className="p-2 -ml-2 rounded-full hover:bg-gray-100 dark:hover:bg-white/10 transition-colors">
+                    <ArrowLeft size={24} />
                 </button>
                 <h2 className="text-lg font-bold font-display text-text-main dark:text-white line-clamp-1">{recipe.name}</h2>
             </div>
             <div className="flex items-center gap-2">
                 <button onClick={toggleArchive} className={`flex items-center gap-1 px-3 py-1.5 rounded-full hover:bg-gray-100 dark:hover:bg-white/10 text-sm font-medium ${recipe.archived ? 'text-forest-green dark:text-accent-herb' : ''} transition-colors`} title={recipe.archived ? "Unarchive" : "Archive"}>
-                    <span className="material-symbols-outlined text-[18px]">{recipe.archived ? 'unarchive' : 'archive'}</span>
+                    {recipe.archived ? <ArchiveRestore size={18} /> : <Archive size={18} />}
                 </button>
                 <button onClick={() => onEdit(recipe)} className="flex items-center gap-2 px-3 py-1.5 rounded-full hover:bg-gray-100 dark:hover:bg-white/10 text-sm font-medium" title="Edit Recipe">
-                    <span className="material-symbols-outlined text-[18px]">edit</span>
+                    <Pencil size={18} />
                 </button>
                 <button onClick={() => setIsRatingOpen(true)} className="flex items-center gap-1 px-3 py-1.5 rounded-full hover:bg-gray-100 dark:hover:bg-white/10 text-sm font-medium hover:text-forest-green dark:hover:text-accent-herb transition-colors" title="Rate Recipe">
-                    <span className="material-symbols-outlined text-[18px]">star</span>
+                    <Star size={18} />
                 </button>
                 <button onClick={toggleFavorite} className={`flex items-center justify-center p-2 rounded-full hover:bg-gray-100 dark:hover:bg-white/10 ${recipe.favorite ? 'text-red-500' : 'text-gray-400'}`} title={recipe.favorite ? "Remove from Favorites" : "Add to Favorites"}>
                     <Heart size={20} className={recipe.favorite ? "fill-current" : ""} />
@@ -419,7 +408,7 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
         {/* Rating Modal */}
         {isRatingOpen && (
             <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm" onClick={() => setIsRatingOpen(false)}>
-                <div className="bg-white dark:bg-card-dark rounded-xl p-6 w-full max-w-sm border border-border-thin dark:border-border-dark shadow-2xl transform scale-100" onClick={e => e.stopPropagation()}>
+                <Dialog label="Rate this recipe" onClose={() => setIsRatingOpen(false)} className="bg-white dark:bg-card-dark rounded-xl p-6 w-full max-w-sm border border-border-thin dark:border-border-dark shadow-2xl transform scale-100" onClick={e => e.stopPropagation()}>
                     <div className="text-center mb-6">
                         <h3 className="text-xl font-bold font-display mb-1 dark:text-white">Rate this Recipe</h3>
                         <p className="text-sm text-text-secondary">How was it? (1-10)</p>
@@ -438,21 +427,21 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
                     <button onClick={() => setIsRatingOpen(false)} className="w-full py-3 rounded-lg bg-gray-100 dark:bg-white/5 text-sm font-bold text-text-secondary hover:bg-gray-200 dark:hover:bg-white/10 transition-colors">
                         Cancel
                     </button>
-                </div>
+                </Dialog>
             </div>
         )}
 
         {/* Share Modal */}
         {isShareOpen && (
             <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm" onClick={() => setIsShareOpen(false)}>
-                <div className="bg-white dark:bg-card-dark rounded-xl w-full max-w-sm border border-border-thin dark:border-border-dark shadow-2xl transform scale-100 overflow-hidden" onClick={e => e.stopPropagation()}>
+                <Dialog label="Share recipe" onClose={() => setIsShareOpen(false)} className="bg-white dark:bg-card-dark rounded-xl w-full max-w-sm border border-border-thin dark:border-border-dark shadow-2xl transform scale-100 overflow-hidden" onClick={e => e.stopPropagation()}>
                     
                     {/* Header */}
                     <div className="flex items-center justify-between p-4 border-b border-border-thin dark:border-border-dark bg-gray-50/50 dark:bg-white/5">
                         <h3 className="text-lg font-bold font-display dark:text-white flex items-center gap-2">
                             <Share size={18} className="text-forest-green dark:text-accent-herb"/> Share Recipe
                         </h3>
-                        <button onClick={() => setIsShareOpen(false)} className="p-1 rounded-full hover:bg-gray-200 dark:hover:bg-white/10 transition-colors text-text-secondary">
+                        <button onClick={() => setIsShareOpen(false)} aria-label="Close" className="p-1 rounded-full hover:bg-gray-200 dark:hover:bg-white/10 transition-colors text-text-secondary">
                             <X size={20} />
                         </button>
                     </div>
@@ -512,7 +501,7 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
                         </div>
 
                     </div>
-                </div>
+                </Dialog>
             </div>
         )}
 
@@ -556,7 +545,7 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
                                 ))}
                                 {recipe.archived && (
                                     <span className={`${chipColors} px-2 py-1 rounded text-xs font-semibold uppercase tracking-wider flex items-center gap-1`}>
-                                        <span className="material-symbols-outlined text-[14px]">archive</span> Archived
+                                        <Archive size={14} /> Archived
                                     </span>
                                 )}
                             </div>
@@ -564,7 +553,7 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
                             <div className={`flex items-center gap-2 text-sm ${hasPhoto ? 'text-white' : 'text-text-main dark:text-white'}`}>
                                 <div className={`flex ${hasPhoto ? 'text-yellow-400' : 'text-yellow-600 dark:text-yellow-400'}`}>
                                     {[1,2,3,4,5].map(i => (
-                                        <span key={i} className="material-symbols-outlined text-[18px]" style={{ fontVariationSettings: `'FILL' ${i <= Math.round(visualStars) ? 1 : 0}` }}>star</span>
+                                        <Star key={i} fill={i <= Math.round(visualStars) ? 'currentColor' : 'none'} size={18} />
                                     ))}
                                 </div>
                                 <span className="font-bold">
@@ -583,14 +572,14 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
                         <div className="flex min-w-[90px] flex-1 md:flex-none flex-col gap-1 rounded-xl border border-forest-green/20 dark:border-white/10 bg-white dark:bg-card-dark p-3 items-center text-center shadow-sm">
                             <p className="text-text-main dark:text-white text-xl font-bold leading-tight">{formatRange(recipe.prepTime, recipe.prepTimeMax)}</p>
                             <div className="flex items-center gap-1 text-forest-green dark:text-accent-herb">
-                                <span className="material-symbols-outlined text-[16px]">schedule</span>
+                                <Clock size={16} />
                                 <p className="text-xs font-medium uppercase tracking-wide">Prep</p>
                             </div>
                         </div>
                         <div className="flex min-w-[90px] flex-1 md:flex-none flex-col gap-1 rounded-xl border border-forest-green/20 dark:border-white/10 bg-white dark:bg-card-dark p-3 items-center text-center shadow-sm">
                             <p className="text-text-main dark:text-white text-xl font-bold leading-tight">{formatRange(recipe.cookTime, recipe.cookTimeMax)}</p>
                             <div className="flex items-center gap-1 text-forest-green dark:text-accent-herb">
-                                <span className="material-symbols-outlined text-[16px]">outdoor_grill</span>
+                                <CookingPot size={16} />
                                 <p className="text-xs font-medium uppercase tracking-wide">Cook</p>
                             </div>
                         </div>
@@ -600,7 +589,7 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
                                 <span className="text-[10px] sm:text-xs font-normal text-text-secondary dark:text-text-secondary-dark block mt-0.5">{recipe.yieldUnit || 'srv'}</span>
                             </div>
                             <div className="flex items-center gap-1 text-forest-green dark:text-accent-herb">
-                                <span className="material-symbols-outlined text-[16px]">restaurant</span>
+                                <Utensils size={16} />
                                 <p className="text-xs font-medium uppercase tracking-wide">Yield</p>
                             </div>
                         </div>
@@ -609,13 +598,13 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
                     {/* Actions */}
                     <div className="flex gap-3 w-full md:w-auto items-center">
                         <button onClick={() => setIsCookMode(true)} className="flex items-center gap-2 bg-forest-green hover:bg-green-900 text-white font-medium py-2 px-6 rounded-xl transition-all group shadow-sm h-[50px] whitespace-nowrap">
-                            <span className="material-symbols-outlined text-[24px]" style={{ fontVariationSettings: "'FILL' 1" }}>play_circle</span>
+                            <CirclePlay size={24} />
                             <span className="text-sm">Start Cooking</span>
                         </button>
                         
                         <button onClick={() => setIsShareOpen(true)} className="flex flex-col items-center justify-center gap-1 min-w-[64px] group rounded-xl hover:bg-gray-100 dark:hover:bg-white/10 p-2 transition-colors">
                             <div className="rounded-full p-1">
-                                <span className="material-symbols-outlined text-text-main dark:text-white text-[24px]">share</span>
+                                <Share2 size={24} className="text-text-main dark:text-white" />
                             </div>
                             <span className="text-text-main dark:text-gray-300 text-[10px] font-medium uppercase">Share</span>
                         </button>
@@ -659,13 +648,13 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
                                         className="w-10 h-full flex items-center justify-center text-text-secondary hover:text-forest-green dark:hover:text-accent-herb hover:bg-gray-50 dark:hover:bg-white/10 transition-colors border-r border-accent-herb dark:border-white/10"
                                         aria-label="Decrease servings"
                                      >
-                                        <span className="material-symbols-outlined text-[20px]">remove</span>
+                                        <Minus size={20} />
                                      </button>
                                      
                                      <div className="h-full flex flex-col items-center justify-center w-16">
                                          <input 
                                             type="number" 
-                                            min="0.5"
+                                            aria-label="Servings" min="0.5"
                                             step="0.5"
                                             value={currentServings}
                                             onChange={(e) => handleServingsChange(e.target.value)}
@@ -680,7 +669,7 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
                                         className="w-10 h-full flex items-center justify-center text-text-secondary hover:text-forest-green dark:hover:text-accent-herb hover:bg-gray-50 dark:hover:bg-white/10 transition-colors border-l border-accent-herb dark:border-white/10"
                                         aria-label="Increase servings"
                                      >
-                                        <span className="material-symbols-outlined text-[20px]">add</span>
+                                        <Plus size={20} />
                                      </button>
                                  </div>
                              </div>
@@ -701,6 +690,7 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
                                                         <Checkbox 
                                                             checked={checkedIngredients.has(`${group.title}-${ing.id}`)} 
                                                             onChange={() => toggleIngredient(`${group.title}-${ing.id}`)} 
+                                                            ariaLabel={`${formatFraction(ing.amount * scalingFactor)} ${ing.unit || ''} ${ing.item}`.trim()}
                                                             size="sm"
                                                         />
                                                      </div>
@@ -719,7 +709,7 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
 
                          {/* Add to List Button */}
                          <button onClick={addToShoppingList} className="w-full flex items-center justify-center gap-2 bg-forest-green hover:bg-green-900 text-white font-bold py-3 px-4 rounded-xl transition-all active:scale-[0.98] shadow-sm">
-                            <span className="material-symbols-outlined text-[20px]">shopping_cart</span> 
+                            <ShoppingCart size={20} /> 
                             <span className="whitespace-nowrap">Add to List</span>
                         </button>
                     </div>
@@ -730,7 +720,7 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
                         {/* Video */}
                         {recipe.video?.url && (
                              <div className="w-full aspect-video rounded-2xl overflow-hidden bg-black shadow-lg border border-border-thin dark:border-border-dark no-print">
-                                <iframe src={recipe.video.url} className="w-full h-full" frameBorder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowFullScreen></iframe>
+                                <iframe title={`Video for ${recipe.name}`} src={recipe.video.url} className="w-full h-full" frameBorder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowFullScreen></iframe>
                             </div>
                         )}
 
@@ -852,7 +842,7 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
                         <div className="flex flex-col sm:flex-row gap-6">
                             <div className="flex-1 flex flex-col gap-3">
                                 <div className="flex items-center gap-2 text-forest-green dark:text-blue-400 mb-1">
-                                    <span className="material-symbols-outlined">inventory_2</span>
+                                    <Refrigerator size={24} />
                                     <h3 className="font-bold text-lg font-display">Storage & Reheating</h3>
                                 </div>
                                 <p className="text-sm text-gray-700 dark:text-gray-300">

@@ -1,13 +1,14 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { Recipe, Instruction, Ingredient } from '../types';
-import { Lightbulb, Edit, Save, Timer, Play, Pause, RotateCcw, ChevronUp, ChevronDown, Bell, CookingPot, Mic, MicOff } from 'lucide-react';
+import { Lightbulb, Edit, Save, Timer, Play, Pause, RotateCcw, ChevronUp, ChevronDown, Bell, CookingPot, Mic, MicOff, ArrowLeft, ArrowRight, Check, CheckCircle, Maximize, Menu, Minimize, PanelLeftClose, X } from 'lucide-react';
 import { formatFraction } from '../utils/format';
 import * as db from '../services/db';
 import { addTime, getTimers, pauseTimer, removeTimer, startTimer, TimerSpec, useTimers } from '../services/timers';
 import { formatTimer, getRingTime, getShownSeconds, isDone, parseDurationSeconds } from '../utils/timers';
 import TimerBar from './TimerBar';
 import Checkbox from './Checkbox';
+import Dialog from './Dialog';
 
 interface CookModeProps {
   recipe: Recipe;
@@ -18,10 +19,6 @@ interface CookModeProps {
   showConfirm?: (title: string, message: string, onConfirm: () => void) => void;
   enableExperimentalVoice?: boolean;
 }
-
-const CustomCheckbox = ({ checked, onChange }: { checked: boolean; onChange: () => void }) => (
-  <Checkbox checked={checked} onChange={onChange} size="md" />
-);
 
 const CookMode: React.FC<CookModeProps> = ({ recipe, onClose, scalingFactor = 1, showToast, showAlert, showConfirm, enableExperimentalVoice }) => {
   const [currentStep, setCurrentStep] = useState(0);
@@ -365,12 +362,12 @@ const CookMode: React.FC<CookModeProps> = ({ recipe, onClose, scalingFactor = 1,
   const tipsList = allSteps.filter(s => !!s.tip).map(s => s.tip!);
 
   return (
-    <div className="fixed inset-0 z-[110] bg-bg-white dark:bg-bg-dark text-text-main dark:text-white font-display overflow-hidden flex flex-col">
+    <Dialog label={`Cooking ${recipe.name}`} onClose={() => isSidebarOpen ? setIsSidebarOpen(false) : onClose()} className="fixed inset-0 z-[110] bg-bg-white dark:bg-bg-dark text-text-main dark:text-white font-display overflow-hidden flex flex-col">
       
       {/* Header */}
       <header className="flex-none flex items-center justify-between border-b border-border-thin dark:border-border-dark px-4 py-3 bg-white dark:bg-card-dark z-10">
         <div className="flex items-center gap-3 min-w-0">
-            <button onClick={onClose} className="p-2 rounded-full hover:bg-gray-100 dark:hover:bg-white/10"><span className="material-symbols-outlined">close</span></button>
+            <button onClick={onClose} aria-label="Leave cook mode" className="p-2 rounded-full hover:bg-gray-100 dark:hover:bg-white/10"><X size={24} /></button>
             <div className="min-w-0">
                 <h2 className="text-sm font-bold opacity-70 uppercase tracking-wider truncate">{recipe.name}</h2>
                 <div className="flex items-center gap-2 text-xs">
@@ -421,12 +418,12 @@ const CookMode: React.FC<CookModeProps> = ({ recipe, onClose, scalingFactor = 1,
                     )}
                 </>
             )}
-            <button onClick={toggleFullscreen} className="p-2 rounded-full hover:bg-gray-100 dark:hover:bg-white/10 text-text-main dark:text-white">
-                <span className="material-symbols-outlined">{isFullscreen ? 'close_fullscreen' : 'fullscreen'}</span>
+            <button onClick={toggleFullscreen} aria-label={isFullscreen ? 'Leave full screen' : 'Full screen'} className="p-2 rounded-full hover:bg-gray-100 dark:hover:bg-white/10 text-text-main dark:text-white">
+                {isFullscreen ? <Minimize size={24} /> : <Maximize size={24} />}
             </button>
             {/* Sidebar Toggle */}
-            <button onClick={() => setIsSidebarOpen(!isSidebarOpen)} className={`p-2 rounded-lg transition-colors ${isSidebarOpen ? 'bg-forest-green dark:bg-accent-herb text-white dark:text-black' : 'bg-gray-100 dark:bg-white/10 text-text-main dark:text-white hover:bg-gray-200 dark:hover:bg-white/20'}`}>
-                <span className="material-symbols-outlined">{isSidebarOpen ? 'menu_open' : 'menu'}</span>
+            <button onClick={() => setIsSidebarOpen(!isSidebarOpen)} aria-label="Ingredients and steps" aria-expanded={isSidebarOpen} className={`p-2 rounded-lg transition-colors ${isSidebarOpen ? 'bg-forest-green dark:bg-accent-herb text-white dark:text-black' : 'bg-gray-100 dark:bg-white/10 text-text-main dark:text-white hover:bg-gray-200 dark:hover:bg-white/20'}`}>
+                {isSidebarOpen ? <PanelLeftClose size={24} /> : <Menu size={24} />}
             </button>
         </div>
       </header>
@@ -484,7 +481,7 @@ const CookMode: React.FC<CookModeProps> = ({ recipe, onClose, scalingFactor = 1,
                         <div className="space-y-4">
                             {allIngredients.map((ing) => (
                                 <div key={ing.id} className="flex gap-3 items-start group cursor-pointer" onClick={() => toggleIngredient(ing.id)}>
-                                    <CustomCheckbox checked={checkedIngredients.has(ing.id)} onChange={() => toggleIngredient(ing.id)} />
+                                    <Checkbox checked={checkedIngredients.has(ing.id)} onChange={() => toggleIngredient(ing.id)} ariaLabel={ing.txt} />
                                     <div>
                                         <span className={`text-sm block ${checkedIngredients.has(ing.id) ? 'line-through opacity-50' : ''}`}>{ing.txt}</span>
                                         {ing.group !== 'Main' && <span className="text-[10px] uppercase text-text-secondary font-bold">{ing.group}</span>}
@@ -544,7 +541,7 @@ const CookMode: React.FC<CookModeProps> = ({ recipe, onClose, scalingFactor = 1,
                     {isFinished ? (
                         <div className="text-center space-y-6 animate-in zoom-in duration-300">
                             <div className="inline-flex items-center justify-center p-6 bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400 rounded-full mb-4">
-                                <span className="material-symbols-outlined text-6xl">check_circle</span>
+                                <CheckCircle size={60} />
                             </div>
                             <h1 className="text-3xl md:text-4xl font-bold">All Done!</h1>
                             <p className="text-lg text-text-secondary max-w-md mx-auto">You've completed this recipe. Bon appétit!</p>
@@ -652,7 +649,7 @@ const CookMode: React.FC<CookModeProps> = ({ recipe, onClose, scalingFactor = 1,
                             <div className="mt-8 pt-6 border-t border-border-thin dark:border-border-dark">
                                 {editingNoteId === currentStepData?.id ? (
                                     <div className="flex gap-2 items-start animate-in fade-in slide-in-from-bottom-2">
-                                        <textarea 
+                                        <textarea aria-label="Note for this step" 
                                             className="flex-1 p-3 rounded-lg bg-white dark:bg-white/5 border border-border-thin dark:border-gray-600 focus:ring-2 focus:ring-forest-green dark:focus:ring-accent-herb outline-none resize-none"
                                             rows={3}
                                             placeholder="Add a note about this step..."
@@ -660,7 +657,7 @@ const CookMode: React.FC<CookModeProps> = ({ recipe, onClose, scalingFactor = 1,
                                             onChange={(e) => setNoteDraft(e.target.value)}
                                             autoFocus
                                         />
-                                        <button onClick={() => saveNote(currentStepData!.id)} className="p-2 bg-forest-green dark:bg-accent-herb text-white dark:text-black rounded-lg hover:scale-105 transition-transform">
+                                        <button onClick={() => saveNote(currentStepData!.id)} aria-label="Save note" className="p-2 bg-forest-green dark:bg-accent-herb text-white dark:text-black rounded-lg hover:scale-105 transition-transform">
                                             <Save size={20} />
                                         </button>
                                     </div>
@@ -693,9 +690,10 @@ const CookMode: React.FC<CookModeProps> = ({ recipe, onClose, scalingFactor = 1,
                 <button 
                     onClick={() => setCurrentStep(Math.max(0, currentStep - 1))}
                     disabled={currentStep === 0}
+                    aria-label="Previous step"
                     className="px-6 py-3 rounded-xl font-bold text-text-secondary disabled:opacity-30 hover:bg-gray-100 dark:hover:bg-white/5 transition-colors flex items-center gap-2"
                 >
-                    <span className="material-symbols-outlined">arrow_back</span>
+                    <ArrowLeft size={24} />
                     <span className="hidden md:inline">Previous</span>
                 </button>
                 
@@ -707,15 +705,16 @@ const CookMode: React.FC<CookModeProps> = ({ recipe, onClose, scalingFactor = 1,
 
                 <button 
                     onClick={() => isFinished ? onClose() : setCurrentStep(Math.min(allSteps.length, currentStep + 1))}
+                    aria-label={isFinished ? 'Finish' : 'Next step'}
                     className={`px-6 py-3 rounded-xl font-bold text-white dark:text-black transition-all shadow-lg flex items-center gap-2 ${isFinished ? 'bg-green-700 hover:bg-green-800 dark:bg-green-500 dark:hover:bg-green-400' : 'bg-forest-green dark:bg-accent-herb hover:scale-105'}`}
                 >
                     <span className="hidden md:inline">{isFinished ? 'Finish' : 'Next Step'}</span>
-                    <span className="material-symbols-outlined">{isFinished ? 'check' : 'arrow_forward'}</span>
+                    {isFinished ? <Check size={24} /> : <ArrowRight size={24} />}
                 </button>
             </footer>
         </main>
       </div>
-    </div>
+    </Dialog>
   );
 };
 

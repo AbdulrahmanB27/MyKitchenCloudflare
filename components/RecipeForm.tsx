@@ -9,6 +9,7 @@ import { prepareImage } from '../utils/image';
 import { parseAmount, parseTimeRange } from '../utils/amounts';
 import { parseRecipeText } from '../utils/recipeText';
 import Checkbox from './Checkbox';
+import Dialog from './Dialog';
 import { DragDropContext, Droppable, Draggable, DropResult } from '@hello-pangea/dnd';
 
 interface RecipeFormProps {
@@ -17,7 +18,6 @@ interface RecipeFormProps {
   onSave: (recipe: Recipe) => Promise<boolean>; // false when it isn't saved yet, for example while signing in
   onDelete?: (id: string) => void;
   onClose: () => void;
-  isCovered?: boolean; // Another dialog is open on top, so Escape belongs to that one
 }
 
 // Local form type allowing string input for amounts (e.g. "1/2")
@@ -38,7 +38,7 @@ interface InstructionBlock {
     steps: Instruction[];
 }
 
-const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [], onSave, onDelete, onClose, isCovered }) => {
+const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [], onSave, onDelete, onClose }) => {
   const INPUT_CLASS = "w-full px-3 py-2 rounded-lg border border-border-thin dark:border-border-dark bg-bg-subtle dark:bg-card-dark/50 text-text-main dark:text-text-main-dark font-sans outline-none focus:ring-2 focus:ring-forest-green dark:focus:ring-accent-herb transition-all placeholder:text-text-secondary/50";
   const LABEL_CLASS = "block text-sm font-bold text-text-secondary mb-1 dark:text-accent-herb/80";
 
@@ -197,17 +197,10 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
     else onClose();
   };
 
-  useEffect(() => {
-    const handleEscape = (e: KeyboardEvent) => {
-        if (e.key !== 'Escape' || e.defaultPrevented || isCovered) return;
-        if (showLeavePrompt) setShowLeavePrompt(false);
-        else if (showJsonModal) setShowJsonModal(false);
-        else if (isFamilySelectorOpen || isCourseSelectorOpen) { setIsFamilySelectorOpen(false); setIsCourseSelectorOpen(false); }
-        else requestClose();
-    };
-    window.addEventListener('keydown', handleEscape);
-    return () => window.removeEventListener('keydown', handleEscape);
-  });
+  const handleEscape = () => {
+    if (isFamilySelectorOpen || isCourseSelectorOpen) { setIsFamilySelectorOpen(false); setIsCourseSelectorOpen(false); }
+    else requestClose();
+  };
 
   const showToast = (message: string, type: 'success' | 'error' = 'success') => {
       setToast({ message, visible: true, type });
@@ -963,7 +956,7 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
   return (
     <div className="fixed inset-0 z-[150] flex items-center justify-center sm:p-6">
       <div className="absolute inset-0 bg-bg-dark/80 backdrop-blur-sm" onClick={requestClose}></div>
-      <form onSubmit={handleSubmit} onKeyDown={handleKeyDown} className="relative w-full h-full sm:h-auto max-w-4xl bg-white dark:bg-card-dark sm:rounded-2xl shadow-xl flex flex-col sm:max-h-[90vh] border-x border-border-thin dark:border-border-dark overflow-hidden">
+      <Dialog as="form" label={initialData ? 'Edit recipe' : 'Add a recipe'} onClose={handleEscape} onSubmit={handleSubmit} onKeyDown={handleKeyDown} className="relative w-full h-full sm:h-auto max-w-4xl bg-white dark:bg-card-dark sm:rounded-2xl shadow-xl flex flex-col sm:max-h-[90vh] border-x border-border-thin dark:border-border-dark overflow-hidden">
         <div className="flex items-center justify-between p-4 md:p-6 border-b border-border-thin dark:border-border-dark">
           <h2 className="text-xl font-bold text-text-main dark:text-text-main-dark">{initialData ? 'Edit Recipe' : 'Add New Recipe'}</h2>
           <div className="flex items-center gap-1">
@@ -1101,9 +1094,9 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
              {/* ... Inputs same as before ... */}
              <div className="grid md:grid-cols-2 gap-4">
                  <div className="space-y-4">
-                  <div><label className={LABEL_CLASS}>Name *</label><input required type="text" value={formData.name || ''} onChange={e => handleChange('name', e.target.value)} className={INPUT_CLASS} placeholder="Recipe Title" /></div>
+                  <div><label htmlFor="recipe-name" className={LABEL_CLASS}>Name *</label><input id="recipe-name" required type="text" value={formData.name || ''} onChange={e => handleChange('name', e.target.value)} className={INPUT_CLASS} placeholder="Recipe Title" /></div>
                   <div>
-                      <label className={LABEL_CLASS}>Course</label>
+                      <span className={LABEL_CLASS}>Course</span>
                       <div className="relative" ref={courseDropdownRef}>
                           <button 
                               type="button"
@@ -1133,22 +1126,22 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
                       </div>
                   </div>
                 </div>
-                <div><label className={LABEL_CLASS}>Description</label><textarea value={formData.description || ''} onChange={e => handleChange('description', e.target.value)} rows={4} className={`${INPUT_CLASS} resize-none`} placeholder="Short description..." /></div>
+                <div><label htmlFor="recipe-description" className={LABEL_CLASS}>Description</label><textarea id="recipe-description" value={formData.description || ''} onChange={e => handleChange('description', e.target.value)} rows={4} className={`${INPUT_CLASS} resize-none`} placeholder="Short description..." /></div>
              </div>
              {/* ... Time Inputs ... */}
              <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
                <div className="col-span-1">
-                   <label className={LABEL_CLASS}>Prep Time</label>
-                   <input type="text" value={prepTimeStr} onChange={e => setPrepTimeStr(e.target.value)} className={INPUT_CLASS} placeholder="e.g. 15" />
+                   <label htmlFor="recipe-prep-time" className={LABEL_CLASS}>Prep Time</label>
+                   <input id="recipe-prep-time" type="text" value={prepTimeStr} onChange={e => setPrepTimeStr(e.target.value)} className={INPUT_CLASS} placeholder="e.g. 15" />
                </div>
                <div className="col-span-1">
-                   <label className={LABEL_CLASS}>Cook Time</label>
-                   <input type="text" value={cookTimeStr} onChange={e => setCookTimeStr(e.target.value)} className={INPUT_CLASS} placeholder="e.g. 30" />
+                   <label htmlFor="recipe-cook-time" className={LABEL_CLASS}>Cook Time</label>
+                   <input id="recipe-cook-time" type="text" value={cookTimeStr} onChange={e => setCookTimeStr(e.target.value)} className={INPUT_CLASS} placeholder="e.g. 30" />
                </div>
                <div className="col-span-2 md:col-span-1">
-                   <label className={LABEL_CLASS}>Yield</label>
+                   <label htmlFor="recipe-yield" className={LABEL_CLASS}>Yield</label>
                    <div className="flex gap-2">
-                       <input 
+                       <input id="recipe-yield" 
                            type="number" 
                            value={getNumValue(formData.servings)} 
                            onChange={e => handleNumberChange('servings', e.target.value)} 
@@ -1160,24 +1153,24 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
                            value={formData.yieldUnit || ''} 
                            onChange={e => handleChange('yieldUnit', e.target.value)} 
                            className="flex-1 h-10 px-3 rounded-lg border border-border-thin dark:border-border-dark bg-bg-subtle dark:bg-card-dark/50 text-text-main dark:text-text-main-dark font-sans outline-none focus:ring-2 focus:ring-forest-green dark:focus:ring-accent-herb transition-all placeholder:text-text-secondary/50 min-w-0" 
-                           placeholder="servings" 
+                           placeholder="servings" aria-label="What it makes" 
                        />
                    </div>
                </div>
              </div>
              <div className="grid md:grid-cols-2 gap-4">
                 <div>
-                    <label className={LABEL_CLASS}>Tags</label>
-                    <input type="text" value={rawTags} onChange={e => setRawTags(e.target.value)} className={INPUT_CLASS} placeholder="Healthy, Quick..." />
+                    <label htmlFor="recipe-tags" className={LABEL_CLASS}>Tags</label>
+                    <input id="recipe-tags" type="text" value={rawTags} onChange={e => setRawTags(e.target.value)} className={INPUT_CLASS} placeholder="Healthy, Quick..." />
                 </div>
                 <div>
-                    <label className={`${LABEL_CLASS} !flex items-center gap-2`}><CookingPot size={16} /> Required Cookware</label>
-                    <input type="text" value={rawCookware} onChange={e => setRawCookware(e.target.value)} className={INPUT_CLASS} placeholder="Dutch Oven, Blender..." />
+                    <label htmlFor="recipe-required-cookware" className={`${LABEL_CLASS} !flex items-center gap-2`}><CookingPot size={16} /> Required Cookware</label>
+                    <input id="recipe-required-cookware" type="text" value={rawCookware} onChange={e => setRawCookware(e.target.value)} className={INPUT_CLASS} placeholder="Dutch Oven, Blender..." />
                 </div>
              </div>
              <div className="pt-2">
                  <div className="flex items-center justify-between mb-1.5">
-                     <label className={LABEL_CLASS}>Cover Image</label>
+                     <span className={LABEL_CLASS}>Cover Image</span>
                      {formData.image && (
                          <button
                              type="button"
@@ -1201,26 +1194,26 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
                              referrerPolicy="no-referrer"
                          />
                          <div className="show-on-hover absolute inset-0 bg-black/40 flex items-center justify-center gap-2">
-                             <label className="px-3 py-1.5 bg-white text-black text-xs font-semibold rounded-lg cursor-pointer hover:bg-gray-100 flex items-center gap-1.5 shadow">
+                             <label className="relative focus-within:ring-2 focus-within:ring-forest-green dark:focus-within:ring-accent-herb px-3 py-1.5 bg-white text-black text-xs font-semibold rounded-lg cursor-pointer hover:bg-gray-100 flex items-center gap-1.5 shadow">
                                  <Upload size={14} /> Change Photo
-                                 <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" disabled={isUploading} />
+                                 <input type="file" accept="image/*" onChange={handleImageUpload} className="sr-only" disabled={isUploading} />
                              </label>
-                             <label className="px-3 py-1.5 bg-white text-black text-xs font-semibold rounded-lg cursor-pointer hover:bg-gray-100 flex items-center gap-1.5 shadow">
+                             <label className="relative focus-within:ring-2 focus-within:ring-forest-green dark:focus-within:ring-accent-herb px-3 py-1.5 bg-white text-black text-xs font-semibold rounded-lg cursor-pointer hover:bg-gray-100 flex items-center gap-1.5 shadow">
                                  <Camera size={14} /> Retake
-                                 <input type="file" accept="image/*" capture="environment" onChange={handleImageUpload} className="hidden" disabled={isUploading} />
+                                 <input type="file" accept="image/*" capture="environment" onChange={handleImageUpload} className="sr-only" disabled={isUploading} />
                              </label>
                          </div>
                      </div>
                  ) : null}
 
                  <div className="flex gap-2">
-                     <input type="text" value={formData.image || ''} onChange={e => handleChange('image', e.target.value)} className={INPUT_CLASS} placeholder="https://..." disabled={isUploading} />
+                     <input type="text" value={formData.image || ''} onChange={e => handleChange('image', e.target.value)} className={INPUT_CLASS} placeholder="https://..." aria-label="Cover image address" disabled={isUploading} />
                      <label className={`p-2 border border-border-thin dark:border-border-dark rounded cursor-pointer transition-colors flex items-center justify-center ${isUploading ? 'bg-bg-subtle dark:bg-white/10 cursor-not-allowed' : 'hover:bg-bg-subtle dark:hover:bg-white/5 bg-white dark:bg-card-dark'}`} title="Upload Image">
-                         <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" disabled={isUploading} />
+                         <input type="file" accept="image/*" onChange={handleImageUpload} className="sr-only" aria-label="Upload Image" disabled={isUploading} />
                          {isUploading ? <Loader className="animate-spin text-forest-green dark:text-accent-herb" size={20} /> : <Upload size={20} className="text-forest-green dark:text-accent-herb" />}
                      </label>
                      <label className={`p-2 border border-border-thin dark:border-border-dark rounded cursor-pointer transition-colors flex items-center justify-center ${isUploading ? 'bg-bg-subtle dark:bg-white/10 cursor-not-allowed' : 'hover:bg-bg-subtle dark:hover:bg-white/5 bg-white dark:bg-card-dark'}`} title="Take Photo">
-                         <input type="file" accept="image/*" capture="environment" onChange={handleImageUpload} className="hidden" disabled={isUploading} />
+                         <input type="file" accept="image/*" capture="environment" onChange={handleImageUpload} className="sr-only" aria-label="Take Photo" disabled={isUploading} />
                          {isUploading ? <Loader className="animate-spin text-forest-green dark:text-accent-herb" size={20} /> : <Camera size={20} className="text-forest-green dark:text-accent-herb" />}
                      </label>
                  </div>
@@ -1241,11 +1234,11 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
                            className={`relative mb-6 last:mb-0 p-3 rounded-xl border transition-all ${snapshot.isDragging ? 'bg-bg-subtle dark:bg-card-dark shadow-2xl border-forest-green/20 dark:border-accent-herb/20 z-[160]' : 'border-transparent'}`}
                          >
                             <div className="flex items-center gap-2 mb-3">
-                                <div {...provided.dragHandleProps} className="cursor-grab active:cursor-grabbing text-forest-green/30 dark:text-accent-herb/30 hover:text-forest-green dark:hover:text-accent-herb transition-colors shrink-0">
+                                <div {...provided.dragHandleProps} aria-label="Drag to reorder" className="cursor-grab active:cursor-grabbing text-forest-green/30 dark:text-accent-herb/30 hover:text-forest-green dark:hover:text-accent-herb transition-colors shrink-0">
                                     <GripVertical size={20} />
                                 </div>
-                                <input type="text" value={block.name} onChange={e => updateIngredientBlockName(block.id, e.target.value)} placeholder={bIdx === 0 ? "Main Ingredients" : "Section Name"} className="bg-transparent font-bold text-forest-green dark:text-accent-herb placeholder:text-forest-green/40 dark:placeholder:text-accent-herb/40 focus:outline-none w-full"/>
-                                {ingredientBlocks.length > 1 && <button type="button" onClick={() => removeIngredientBlock(block.id)} className="text-red-400 p-1"><Trash2 size={16}/></button>}
+                                <input type="text" value={block.name} onChange={e => updateIngredientBlockName(block.id, e.target.value)} placeholder={bIdx === 0 ? "Main Ingredients" : "Section Name"} aria-label="Section name" className="bg-transparent font-bold text-forest-green dark:text-accent-herb placeholder:text-forest-green/40 dark:placeholder:text-accent-herb/40 focus:outline-none w-full"/>
+                                {ingredientBlocks.length > 1 && <button type="button" aria-label="Remove section" onClick={() => removeIngredientBlock(block.id)} className="text-red-400 p-1"><Trash2 size={16}/></button>}
                             </div>
                             <Droppable droppableId={block.id} type="INGREDIENT">
                                {(provided) => (
@@ -1260,20 +1253,20 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
                                              >
                                                  <div className="flex flex-col sm:flex-row gap-2">
                                                      <div className="flex items-center gap-2 flex-1 min-w-0">
-                                                         <div {...provided.dragHandleProps} className="cursor-grab active:cursor-grabbing text-text-secondary/40 hover:text-text-secondary transition-colors shrink-0">
+                                                         <div {...provided.dragHandleProps} aria-label="Drag to reorder" className="cursor-grab active:cursor-grabbing text-text-secondary/40 hover:text-text-secondary transition-colors shrink-0">
                                                              <GripVertical size={18} />
                                                          </div>
-                                                <input type="text" placeholder="Item Name" value={ing.item || ''} onChange={e => updateIngredientInBlock(block.id, ing.id, 'item', e.target.value)} className={`w-full p-2 rounded-md border border-border-thin dark:border-border-dark bg-bg-subtle dark:bg-card-dark/50 focus:ring-2 focus:ring-forest-green dark:focus:ring-accent-herb focus:outline-none text-sm font-medium ${ing.optional ? 'text-text-secondary italic' : 'text-text-main dark:text-white'}`} />
+                                                <input type="text" placeholder="Item Name" aria-label="Ingredient" value={ing.item || ''} onChange={e => updateIngredientInBlock(block.id, ing.id, 'item', e.target.value)} className={`w-full p-2 rounded-md border border-border-thin dark:border-border-dark bg-bg-subtle dark:bg-card-dark/50 focus:ring-2 focus:ring-forest-green dark:focus:ring-accent-herb focus:outline-none text-sm font-medium ${ing.optional ? 'text-text-secondary italic' : 'text-text-main dark:text-white'}`} />
                                             </div>
                                             <div className="flex items-center justify-between sm:justify-start gap-2 pl-6 sm:pl-0 flex-wrap">
                                                 <div className="flex gap-2 items-center">
-                                                    <input type="text" placeholder="Amt" value={ing.amount} onChange={e => {
+                                                    <input type="text" placeholder="Amt" aria-label="Amount" value={ing.amount} onChange={e => {
                                                         const value = e.target.value;
                                                         if (value === '' || /^[0-9./\s]*$/.test(value)) {
                                                             updateIngredientInBlock(block.id, ing.id, 'amount', value);
                                                         }
                                                     }} className="w-16 p-2 rounded-md border border-border-thin dark:border-border-dark bg-bg-subtle dark:bg-card-dark/50 focus:ring-2 focus:ring-forest-green dark:focus:ring-accent-herb focus:outline-none text-sm text-center text-text-main dark:text-white" />
-                                                    <input type="text" placeholder="Unit" value={ing.unit || ''} onChange={e => updateIngredientInBlock(block.id, ing.id, 'unit', e.target.value)} className="w-20 p-2 rounded-md border border-border-thin dark:border-border-dark bg-bg-subtle dark:bg-card-dark/50 focus:ring-2 focus:ring-forest-green dark:focus:ring-accent-herb focus:outline-none text-sm text-text-main dark:text-white" />
+                                                    <input type="text" placeholder="Unit" aria-label="Unit" value={ing.unit || ''} onChange={e => updateIngredientInBlock(block.id, ing.id, 'unit', e.target.value)} className="w-20 p-2 rounded-md border border-border-thin dark:border-border-dark bg-bg-subtle dark:bg-card-dark/50 focus:ring-2 focus:ring-forest-green dark:focus:ring-accent-herb focus:outline-none text-sm text-text-main dark:text-white" />
                                                 </div>
                                                 <div className="flex gap-1 items-center justify-end sm:justify-start pl-2 border-l border-border-thin dark:border-border-dark ml-2">
                                                       <button type="button" onClick={() => toggleIngredientOptional(block.id, ing.id)} className={`p-1.5 rounded transition-colors ${ing.optional ? 'text-blue-500 bg-blue-50 dark:bg-blue-900/20' : 'text-gray-400 hover:text-blue-400'}`} title="Toggle Optional"><AlertCircle size={16} /></button>
@@ -1290,19 +1283,19 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
                                                {ing.secondaryAmount !== undefined && (
                                                    <div className="flex gap-2 items-center">
                                                        <div className="w-5 flex justify-center shrink-0"><Scale size={14} className="text-purple-400" /></div>
-                                                       <input type="text" placeholder="Sec. Amt" value={ing.secondaryAmount || ''} onChange={e => {
+                                                       <input type="text" placeholder="Sec. Amt" aria-label="Second amount" value={ing.secondaryAmount || ''} onChange={e => {
                                                             const value = e.target.value;
                                                             if (value === '' || /^[0-9./\s]*$/.test(value)) {
                                                                 updateIngredientInBlock(block.id, ing.id, 'secondaryAmount', value);
                                                             }
                                                         }} className="w-20 p-1.5 rounded border border-border-thin dark:border-border-dark bg-bg-subtle dark:bg-card-dark/50 text-xs text-center" />
-                                                       <input type="text" placeholder="Sec. Unit (e.g. g)" value={ing.secondaryUnit || ''} onChange={e => updateIngredientInBlock(block.id, ing.id, 'secondaryUnit', e.target.value)} className="flex-1 p-1.5 rounded border border-border-thin dark:border-border-dark bg-bg-subtle dark:bg-card-dark/50 text-xs" />
+                                                       <input type="text" placeholder="Sec. Unit (e.g. g)" aria-label="Second unit" value={ing.secondaryUnit || ''} onChange={e => updateIngredientInBlock(block.id, ing.id, 'secondaryUnit', e.target.value)} className="flex-1 p-1.5 rounded border border-border-thin dark:border-border-dark bg-bg-subtle dark:bg-card-dark/50 text-xs" />
                                                    </div>
                                                )}
                                                {ing.substitution !== undefined && (
                                                    <div className="flex gap-2 items-center">
                                                        <div className="w-5 flex justify-center shrink-0"><ArrowRightLeft size={14} className="text-orange-400" /></div>
-                                                       <input type="text" placeholder="Substitution notes..." value={ing.substitution || ''} onChange={e => updateIngredientInBlock(block.id, ing.id, 'substitution', e.target.value)} className="flex-1 p-1.5 rounded border border-border-thin dark:border-border-dark bg-bg-subtle dark:bg-card-dark/50 text-xs" />
+                                                       <input type="text" placeholder="Substitution notes..." aria-label="Substitution" value={ing.substitution || ''} onChange={e => updateIngredientInBlock(block.id, ing.id, 'substitution', e.target.value)} className="flex-1 p-1.5 rounded border border-border-thin dark:border-border-dark bg-bg-subtle dark:bg-card-dark/50 text-xs" />
                                                    </div>
                                                )}
                                            </div>
@@ -1341,11 +1334,11 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
                            className={`relative mb-6 last:mb-0 p-3 rounded-xl border transition-all ${snapshot.isDragging ? 'bg-bg-subtle dark:bg-card-dark shadow-2xl border-forest-green/20 dark:border-accent-herb/20 z-[160]' : 'border-transparent'}`}
                          >
                             <div className="flex items-center gap-2 mb-3">
-                                <div {...provided.dragHandleProps} className="cursor-grab active:cursor-grabbing text-forest-green/30 dark:text-accent-herb/30 hover:text-forest-green dark:hover:text-accent-herb transition-colors shrink-0">
+                                <div {...provided.dragHandleProps} aria-label="Drag to reorder" className="cursor-grab active:cursor-grabbing text-forest-green/30 dark:text-accent-herb/30 hover:text-forest-green dark:hover:text-accent-herb transition-colors shrink-0">
                                     <GripVertical size={20} />
                                 </div>
-                                <input type="text" value={block.name} onChange={e => updateInstructionBlockName(block.id, e.target.value)} placeholder={bIdx === 0 ? "Main Instructions" : "Section Name"} className="bg-transparent font-bold text-forest-green dark:text-accent-herb placeholder:text-forest-green/40 dark:placeholder:text-accent-herb/40 focus:outline-none w-full"/>
-                                {instructionBlocks.length > 1 && <button type="button" onClick={() => removeInstructionBlock(block.id)} className="text-red-400 p-1"><Trash2 size={16}/></button>}
+                                <input type="text" value={block.name} onChange={e => updateInstructionBlockName(block.id, e.target.value)} placeholder={bIdx === 0 ? "Main Instructions" : "Section Name"} aria-label="Section name" className="bg-transparent font-bold text-forest-green dark:text-accent-herb placeholder:text-forest-green/40 dark:placeholder:text-accent-herb/40 focus:outline-none w-full"/>
+                                {instructionBlocks.length > 1 && <button type="button" aria-label="Remove section" onClick={() => removeInstructionBlock(block.id)} className="text-red-400 p-1"><Trash2 size={16}/></button>}
                             </div>
                             <Droppable droppableId={block.id} type="INSTRUCTION">
                               {(provided) => (
@@ -1358,27 +1351,27 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
                                             {...provided.draggableProps} 
                                             className={`flex gap-2 sm:gap-3 py-2 ${snapshot.isDragging ? 'bg-bg-subtle dark:bg-card-dark shadow-lg rounded-lg border-none z-50' : ''}`}
                                           >
-                                              <div {...provided.dragHandleProps} className="cursor-grab active:cursor-grabbing text-text-secondary/40 hover:text-text-secondary transition-colors shrink-0 mt-2">
+                                              <div {...provided.dragHandleProps} aria-label="Drag to reorder" className="cursor-grab active:cursor-grabbing text-text-secondary/40 hover:text-text-secondary transition-colors shrink-0 mt-2">
                                                   <GripVertical size={18} />
                                               </div>
                                               <div className={`size-6 rounded-full flex items-center justify-center text-xs font-bold mt-1 shrink-0 ${step.optional ? 'bg-blue-100 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400 border border-blue-200 dark:border-blue-800' : 'bg-forest-green/10 dark:bg-accent-herb/10 text-forest-green dark:text-accent-herb'}`}>{idx + 1}</div>
                                               <div className="flex-1 space-y-2 min-w-0">
                                           <div className="flex gap-2 items-center">
-                                             <input type="text" value={step.title || ''} onChange={e => updateStepInBlock(block.id, step.id, 'title', e.target.value)} placeholder="Title (Opt)" className="w-full p-1.5 rounded-md border border-border-thin dark:border-border-dark bg-bg-subtle dark:bg-card-dark/50 focus:ring-2 focus:ring-forest-green dark:focus:ring-accent-herb focus:outline-none text-sm font-bold text-text-main dark:text-white" />
+                                             <input type="text" value={step.title || ''} onChange={e => updateStepInBlock(block.id, step.id, 'title', e.target.value)} placeholder="Title (Opt)" aria-label="Step title" className="w-full p-1.5 rounded-md border border-border-thin dark:border-border-dark bg-bg-subtle dark:bg-card-dark/50 focus:ring-2 focus:ring-forest-green dark:focus:ring-accent-herb focus:outline-none text-sm font-bold text-text-main dark:text-white" />
                                              <div className="flex gap-1 shrink-0">
                                                  <button type="button" onClick={() => toggleStepTimer(block.id, step.id)} className={`p-1.5 rounded transition-colors ${step.timer !== undefined ? 'text-forest-green dark:text-accent-herb bg-forest-green/10 dark:bg-accent-herb/20' : 'text-gray-300 hover:text-forest-green dark:hover:text-accent-herb'}`} title="Add Timer"><Clock size={16}/></button>
                                                  <button type="button" onClick={() => toggleStepTip(block.id, step.id)} className={`p-1.5 rounded transition-colors ${step.tip !== undefined ? 'text-yellow-500 bg-yellow-50 dark:bg-yellow-900/20' : 'text-gray-300 hover:text-yellow-400'}`} title="Add Tip"><Lightbulb size={16}/></button>
                                                  <button type="button" onClick={() => toggleStepImage(block.id, step.id)} className={`p-1.5 rounded transition-colors ${step.image !== undefined ? 'text-purple-500 bg-purple-50 dark:bg-purple-900/20' : 'text-gray-300 hover:text-purple-400'}`} title="Add Image"><ImageIcon size={16}/></button>
                                                  <button type="button" onClick={() => toggleStepOptional(block.id, step.id)} className={`p-1.5 rounded transition-colors ${step.optional ? 'text-blue-500 bg-blue-50 dark:bg-blue-900/20' : 'text-gray-300 hover:text-blue-400'}`} title="Toggle Optional"><AlertCircle size={16}/></button>
-                                                 <button type="button" onClick={() => removeStepFromBlock(block.id, step.id)} className="text-red-400 p-1.5 hover:bg-red-50 dark:hover:bg-red-900/10 rounded transition-colors"><Trash2 size={16}/></button>
+                                                 <button type="button" aria-label="Remove step" onClick={() => removeStepFromBlock(block.id, step.id)} className="text-red-400 p-1.5 hover:bg-red-50 dark:hover:bg-red-900/10 rounded transition-colors"><Trash2 size={16}/></button>
                                              </div>
                                           </div>
-                                          <textarea value={step.text || ''} onChange={e => updateStepInBlock(block.id, step.id, 'text', e.target.value)} placeholder="Step description..." rows={2} className="w-full p-2 rounded-md border border-border-thin dark:border-border-dark bg-bg-subtle dark:bg-card-dark/50 focus:ring-2 focus:ring-forest-green dark:focus:ring-accent-herb focus:outline-none text-sm text-text-main dark:text-white resize-none" />
+                                          <textarea value={step.text || ''} onChange={e => updateStepInBlock(block.id, step.id, 'text', e.target.value)} placeholder="Step description..." aria-label="Step description" rows={2} className="w-full p-2 rounded-md border border-border-thin dark:border-border-dark bg-bg-subtle dark:bg-card-dark/50 focus:ring-2 focus:ring-forest-green dark:focus:ring-accent-herb focus:outline-none text-sm text-text-main dark:text-white resize-none" />
                                           <div className="flex flex-wrap gap-2">
                                               {step.timer !== undefined && (
                                                   <div className="flex items-center gap-1 bg-forest-green/5 dark:bg-accent-herb/5 border border-forest-green/20 dark:border-accent-herb/20 rounded-md px-2 py-1">
                                                       <Clock size={12} className="text-forest-green dark:text-accent-herb"/>
-                                                      <input type="number" value={step.timer} onChange={e => updateStepInBlock(block.id, step.id, 'timer', parseInt(e.target.value))} className="bg-transparent border-none p-0 text-xs w-12 text-center font-bold focus:ring-0 text-text-main dark:text-white" placeholder="Min" />
+                                                      <input type="number" value={step.timer} onChange={e => updateStepInBlock(block.id, step.id, 'timer', parseInt(e.target.value))} className="bg-transparent border-none p-0 text-xs w-12 text-center font-bold focus:ring-0 text-text-main dark:text-white" placeholder="Min" aria-label="Timer in minutes" />
                                                       <span className="text-xs text-forest-green dark:text-accent-herb font-medium">min</span>
                                                   </div>
                                               )}
@@ -1387,7 +1380,7 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
                                                       <textarea 
                                                           value={step.tip} 
                                                           onChange={e => updateStepInBlock(block.id, step.id, 'tip', e.target.value)} 
-                                                          placeholder="Add a helpful tip..." 
+                                                          placeholder="Add a helpful tip..." aria-label="Tip" 
                                                           rows={2}
                                                           className="w-full p-2 rounded border border-yellow-200 bg-yellow-50 dark:bg-yellow-900/10 dark:border-yellow-900/30 focus:border-yellow-400 text-xs text-text-main dark:text-white resize-none" 
                                                       />
@@ -1396,13 +1389,13 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
                                              {step.image !== undefined && (
                                                  <div className="flex flex-col gap-2 w-full">
                                                      <div className="flex items-center gap-2 flex-1 min-w-0">
-                                                         <input type="text" value={step.image} onChange={e => updateStepInBlock(block.id, step.id, 'image', e.target.value)} placeholder="Image URL..." className="w-full p-1.5 rounded border border-purple-200 bg-purple-50 dark:bg-purple-900/10 dark:border-purple-900/30 focus:border-purple-400 text-xs text-text-main dark:text-white" disabled={isUploading} />
+                                                         <input type="text" value={step.image} onChange={e => updateStepInBlock(block.id, step.id, 'image', e.target.value)} placeholder="Image URL..." aria-label="Image address" className="w-full p-1.5 rounded border border-purple-200 bg-purple-50 dark:bg-purple-900/10 dark:border-purple-900/30 focus:border-purple-400 text-xs text-text-main dark:text-white" disabled={isUploading} />
                                                          <label className={`p-1.5 border border-purple-200 dark:border-purple-900/30 rounded cursor-pointer transition-colors flex items-center justify-center ${isUploading ? 'bg-purple-100 dark:bg-purple-900/20 cursor-not-allowed' : 'hover:bg-purple-100 dark:hover:bg-purple-900/20 bg-purple-50 dark:bg-purple-900/10'}`} title="Upload Image">
-                                                             <input type="file" accept="image/*" onChange={(e) => handleStepImageUpload(e, block.id, step.id)} className="hidden" disabled={isUploading} />
+                                                             <input type="file" accept="image/*" onChange={(e) => handleStepImageUpload(e, block.id, step.id)} className="sr-only" aria-label="Upload Image" disabled={isUploading} />
                                                              {isUploading ? <Loader className="animate-spin text-purple-500 dark:text-purple-400" size={16} /> : <Upload size={16} className="text-purple-500 dark:text-purple-400" />}
                                                          </label>
                                                          <label className={`p-1.5 border border-purple-200 dark:border-purple-900/30 rounded cursor-pointer transition-colors flex items-center justify-center ${isUploading ? 'bg-purple-100 dark:bg-purple-900/20 cursor-not-allowed' : 'hover:bg-purple-100 dark:hover:bg-purple-900/20 bg-purple-50 dark:bg-purple-900/10'}`} title="Take Photo">
-                                                             <input type="file" accept="image/*" capture="environment" onChange={(e) => handleStepImageUpload(e, block.id, step.id)} className="hidden" disabled={isUploading} />
+                                                             <input type="file" accept="image/*" capture="environment" onChange={(e) => handleStepImageUpload(e, block.id, step.id)} className="sr-only" aria-label="Take Photo" disabled={isUploading} />
                                                              {isUploading ? <Loader className="animate-spin text-purple-500 dark:text-purple-400" size={16} /> : <Camera size={16} className="text-purple-500 dark:text-purple-400" />}
                                                          </label>
                                                      </div>
@@ -1411,7 +1404,7 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
                                                              <img src={db.resolveImageUrl(step.image)} alt="Step preview" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
                                                              <button 
                                                                  type="button" 
-                                                                 onClick={() => updateStepInBlock(block.id, step.id, 'image', '')}
+                                                                 aria-label="Remove photo" onClick={() => updateStepInBlock(block.id, step.id, 'image', '')}
                                                                  className="absolute top-1 right-1 bg-black/50 hover:bg-black/70 text-white rounded-full p-1 transition-colors"
                                                              >
                                                                  <X size={12} />
@@ -1446,17 +1439,17 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
              <h3 className="text-lg font-bold text-forest-green dark:text-accent-herb">Nutrition & Storage</h3>
              <div className="grid grid-cols-4 gap-2">
                 <div className="col-span-4 md:col-span-1">
-                   <label className={LABEL_CLASS}>Calories</label>
-                   <input type="number" value={getNumValue(formData.nutrition?.calories)} onChange={e => updateNested('nutrition', 'calories', e.target.value)} className={INPUT_CLASS} placeholder="kcal" />
+                   <label htmlFor="recipe-calories" className={LABEL_CLASS}>Calories</label>
+                   <input id="recipe-calories" type="number" value={getNumValue(formData.nutrition?.calories)} onChange={e => updateNested('nutrition', 'calories', e.target.value)} className={INPUT_CLASS} placeholder="kcal" />
                 </div>
                 {/* ... other macros ... */}
-                <div className="col-span-4 md:col-span-1"><label className={LABEL_CLASS}>Protein (g)</label><input type="number" value={getNumValue(formData.nutrition?.protein)} onChange={e => updateNested('nutrition', 'protein', e.target.value)} className={INPUT_CLASS} placeholder="g" /></div>
-                <div className="col-span-4 md:col-span-1"><label className={LABEL_CLASS}>Carbs (g)</label><input type="number" value={getNumValue(formData.nutrition?.carbs)} onChange={e => updateNested('nutrition', 'carbs', e.target.value)} className={INPUT_CLASS} placeholder="g" /></div>
-                <div className="col-span-4 md:col-span-1"><label className={LABEL_CLASS}>Fat (g)</label><input type="number" value={getNumValue(formData.nutrition?.fat)} onChange={e => updateNested('nutrition', 'fat', e.target.value)} className={INPUT_CLASS} placeholder="g" /></div>
+                <div className="col-span-4 md:col-span-1"><label htmlFor="recipe-protein" className={LABEL_CLASS}>Protein (g)</label><input id="recipe-protein" type="number" value={getNumValue(formData.nutrition?.protein)} onChange={e => updateNested('nutrition', 'protein', e.target.value)} className={INPUT_CLASS} placeholder="g" /></div>
+                <div className="col-span-4 md:col-span-1"><label htmlFor="recipe-carbs" className={LABEL_CLASS}>Carbs (g)</label><input id="recipe-carbs" type="number" value={getNumValue(formData.nutrition?.carbs)} onChange={e => updateNested('nutrition', 'carbs', e.target.value)} className={INPUT_CLASS} placeholder="g" /></div>
+                <div className="col-span-4 md:col-span-1"><label htmlFor="recipe-fat" className={LABEL_CLASS}>Fat (g)</label><input id="recipe-fat" type="number" value={getNumValue(formData.nutrition?.fat)} onChange={e => updateNested('nutrition', 'fat', e.target.value)} className={INPUT_CLASS} placeholder="g" /></div>
             </div>
             <div>
-                <label className={LABEL_CLASS}>Storage & Reheating</label>
-                <textarea value={formData.storageNotes || ''} onChange={e => handleChange('storageNotes', e.target.value)} rows={2} className={`${INPUT_CLASS} resize-none`} placeholder="e.g. Keeps for 3 days in fridge..." />
+                <label htmlFor="recipe-storage-reheating" className={LABEL_CLASS}>Storage & Reheating</label>
+                <textarea id="recipe-storage-reheating" value={formData.storageNotes || ''} onChange={e => handleChange('storageNotes', e.target.value)} rows={2} className={`${INPUT_CLASS} resize-none`} placeholder="e.g. Keeps for 3 days in fridge..." />
             </div>
           </section>
 
@@ -1464,16 +1457,16 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
              <h3 className="text-lg font-bold text-forest-green dark:text-accent-herb">Attribution</h3>
              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                  <div>
-                     <label className={`${LABEL_CLASS} !flex items-center gap-2`}><User size={16} /> Added By</label>
-                     <input type="text" value={formData.addedBy || ''} onChange={e => handleChange('addedBy', e.target.value)} className={INPUT_CLASS} placeholder="Your Name" />
+                     <label htmlFor="recipe-added-by" className={`${LABEL_CLASS} !flex items-center gap-2`}><User size={16} /> Added By</label>
+                     <input id="recipe-added-by" type="text" value={formData.addedBy || ''} onChange={e => handleChange('addedBy', e.target.value)} className={INPUT_CLASS} placeholder="Your Name" />
                  </div>
                  <div>
-                     <label className={`${LABEL_CLASS} !flex items-center gap-2`}><LinkIcon size={16} /> Source Name</label>
-                     <input type="text" value={formData.source?.name || ''} onChange={e => updateNested('source', 'name', e.target.value)} className={INPUT_CLASS} placeholder="e.g. NYT Cooking" />
+                     <label htmlFor="recipe-source-name" className={`${LABEL_CLASS} !flex items-center gap-2`}><LinkIcon size={16} /> Source Name</label>
+                     <input id="recipe-source-name" type="text" value={formData.source?.name || ''} onChange={e => updateNested('source', 'name', e.target.value)} className={INPUT_CLASS} placeholder="e.g. NYT Cooking" />
                  </div>
                  <div>
-                     <label className={`${LABEL_CLASS} !flex items-center gap-2`}><LinkIcon size={16} /> Source URL</label>
-                     <input type="text" value={formData.source?.url || ''} onChange={e => updateNested('source', 'url', e.target.value)} className={INPUT_CLASS} placeholder="https://..." />
+                     <label htmlFor="recipe-source-url" className={`${LABEL_CLASS} !flex items-center gap-2`}><LinkIcon size={16} /> Source URL</label>
+                     <input id="recipe-source-url" type="text" value={formData.source?.url || ''} onChange={e => updateNested('source', 'url', e.target.value)} className={INPUT_CLASS} placeholder="https://..." />
                  </div>
              </div>
           </section>
@@ -1512,36 +1505,36 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
         {/* JSON/Text Paste Modal */}
         {showJsonModal && (
             <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm" onClick={() => setShowJsonModal(false)}>
-                <div className="bg-white dark:bg-card-dark p-6 rounded-2xl w-full max-w-lg shadow-2xl border border-border-thin dark:border-border-dark flex flex-col gap-4" onClick={e => e.stopPropagation()}>
+                <Dialog label="Paste recipe data" onClose={() => setShowJsonModal(false)} className="bg-white dark:bg-card-dark p-6 rounded-2xl w-full max-w-lg shadow-2xl border border-border-thin dark:border-border-dark flex flex-col gap-4" onClick={e => e.stopPropagation()}>
                     <h3 className="text-lg font-bold text-text-main dark:text-white">Paste Recipe Data</h3>
                     <p className="text-xs text-text-secondary">Paste JSON object or copied recipe text (with "Ingredients" and "Instructions" headers).</p>
                     <textarea 
                         value={jsonText}
                         onChange={e => setJsonText(e.target.value)}
                         className="w-full h-64 p-3 rounded-lg bg-bg-subtle dark:bg-white/10 border border-border-thin dark:border-border-dark font-mono text-xs resize-none focus:ring-2 focus:ring-forest-green dark:focus:ring-accent-herb outline-none text-text-main dark:text-white"
-                        placeholder='Paste content here...'
+                        placeholder='Paste content here...' aria-label="Recipe text or JSON"
                         autoFocus
                     />
                     <div className="flex justify-end gap-3">
                         <button type="button" onClick={() => setShowJsonModal(false)} className="px-4 py-2 rounded-lg text-text-secondary hover:bg-bg-subtle dark:hover:bg-white/5">Cancel</button>
                         <button type="button" onClick={handleTextImport} className="px-4 py-2 bg-forest-green dark:bg-accent-herb text-white dark:text-black rounded-lg font-bold hover:opacity-90 transition-opacity">Import</button>
                     </div>
-                </div>
+                </Dialog>
             </div>
         )}
-      </form>
+      </Dialog>
 
       {/* Leaving with changes */}
       {showLeavePrompt && (
           <div className="fixed inset-0 z-[190] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-              <div role="alertdialog" aria-modal="true" aria-labelledby="leave-form-title" className="bg-white dark:bg-card-dark p-6 rounded-2xl w-full max-w-sm shadow-2xl border border-border-thin dark:border-border-dark">
-                  <h3 id="leave-form-title" className="text-lg font-bold text-text-main dark:text-white">Leave without saving?</h3>
+              <Dialog isAlert label="Leave without saving?" onClose={() => setShowLeavePrompt(false)} className="bg-white dark:bg-card-dark p-6 rounded-2xl w-full max-w-sm shadow-2xl border border-border-thin dark:border-border-dark">
+                  <h3 className="text-lg font-bold text-text-main dark:text-white">Leave without saving?</h3>
                   <p className="text-sm text-text-secondary dark:text-text-secondary-dark mt-2">{showDraftPrompt ? "The draft from last time is kept, but what you changed just now isn't." : "Your changes stay on this device as a draft, and you can restore them next time you open this."}</p>
                   <div className="flex gap-3 mt-6">
                       <button type="button" autoFocus onClick={() => setShowLeavePrompt(false)} className="flex-1 py-2.5 rounded-xl bg-forest-green dark:bg-accent-herb text-white dark:text-black font-bold">Keep editing</button>
                       <button type="button" onClick={() => { if (!showDraftPrompt) saveDraft(); onClose(); }} className="flex-1 py-2.5 rounded-xl border border-border-thin dark:border-border-dark font-bold text-text-main dark:text-white">Leave</button>
                   </div>
-              </div>
+              </Dialog>
           </div>
       )}
 

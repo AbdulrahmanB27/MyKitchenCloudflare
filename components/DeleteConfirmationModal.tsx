@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { AlertTriangle, Check } from 'lucide-react';
 import * as db from '../services/db';
+import Dialog from './Dialog';
 
 interface DeleteConfirmationModalProps {
   itemName: string;
@@ -65,7 +66,7 @@ const DeleteConfirmationModal: React.FC<DeleteConfirmationModalProps> = ({ itemN
 
   return (
     <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-bg-dark/80 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="bg-white dark:bg-card-dark rounded-2xl shadow-xl w-full max-w-md border border-border-thin dark:border-border-dark overflow-hidden flex flex-col">
+      <Dialog isAlert label={`Delete "${itemName}"?`} onClose={onClose} className="bg-white dark:bg-card-dark rounded-2xl shadow-xl w-full max-w-md border border-border-thin dark:border-border-dark overflow-hidden flex flex-col">
         <div className="p-6">
             <div className="flex items-start gap-4 mb-4">
                 <div className="p-3 bg-red-100 dark:bg-red-900/20 rounded-full text-red-600 dark:text-red-400 shrink-0">
@@ -143,7 +144,7 @@ const DeleteConfirmationModal: React.FC<DeleteConfirmationModalProps> = ({ itemN
                 {selectedIds.size > 1 && <span className="bg-black/20 px-1.5 py-0.5 rounded text-xs">{selectedIds.size}</span>}
             </button>
         </div>
-      </div>
+      </Dialog>
     </div>
   );
 };

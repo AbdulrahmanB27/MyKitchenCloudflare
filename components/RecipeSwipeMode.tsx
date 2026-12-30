@@ -3,6 +3,7 @@ import { Recipe } from '../types';
 import { X, ArrowRight, Heart, ChefHat, CheckCircle } from 'lucide-react';
 import { isNotEmpty } from '../utils/validation';
 import { resolveImageUrl } from '../services/db';
+import Dialog from './Dialog';
 
 interface SwipeableRecipeCardProps { 
     recipe: Recipe;
@@ -238,22 +239,22 @@ const RecipeSwipeMode: React.FC<RecipeSwipeModeProps> = ({ recipes, onBack, onOp
 
     if (recipes.length === 0) {
         return (
-            <div className="fixed inset-0 flex flex-col items-center justify-center text-center p-8 bg-bg-subtle dark:bg-bg-dark z-[200]">
+            <Dialog label="Swipe recipes" onClose={onBack} className="fixed inset-0 flex flex-col items-center justify-center text-center p-8 bg-bg-subtle dark:bg-bg-dark z-[200]">
                 <ChefHat className="text-text-secondary/30 mb-4" size={64} />
                 <h2 className="text-xl font-bold dark:text-white mb-2">No Recipes Available</h2>
                 <p className="text-text-secondary mb-6 max-w-sm">You need to add some recipes to your collection before you can play.</p>
                 <button onClick={onBack} className="px-6 py-2 bg-text-main dark:bg-white text-white dark:text-black font-bold rounded-lg w-full max-w-xs hover:bg-black transition-colors">
                     Go Back
                 </button>
-            </div>
+            </Dialog>
         );
     }
 
     return (
-        <div className="fixed inset-0 z-[200] bg-bg-subtle bg-gradient-to-b from-bg-subtle to-[#e8eee3] dark:from-bg-dark dark:to-[#161a22] flex flex-col overflow-hidden">
+        <Dialog label="Swipe recipes" onClose={onBack} className="fixed inset-0 z-[200] bg-bg-subtle bg-gradient-to-b from-bg-subtle to-[#e8eee3] dark:from-bg-dark dark:to-[#161a22] flex flex-col overflow-hidden">
             {/* Header */}
             <div className="p-4 flex items-center justify-between border-b border-white/20 dark:border-white/5 backdrop-blur-md sticky top-0 z-50">
-                <button onClick={onBack} className="p-2 -ml-2 rounded-full text-text-main dark:text-white bg-white/50 dark:bg-white/10 hover:bg-white/80 dark:hover:bg-white/20 backdrop-blur-md border border-white/50 dark:border-white/10 shadow-sm transition-all focus:outline-none focus:ring-2 focus:ring-forest-green">
+                <button onClick={onBack} aria-label="Close" className="p-2 -ml-2 rounded-full text-text-main dark:text-white bg-white/50 dark:bg-white/10 hover:bg-white/80 dark:hover:bg-white/20 backdrop-blur-md border border-white/50 dark:border-white/10 shadow-sm transition-all focus:outline-none focus:ring-2 focus:ring-forest-green">
                     <X size={20} />
                 </button>
                 <div className="flex flex-col items-center">
@@ -330,6 +331,7 @@ const RecipeSwipeMode: React.FC<RecipeSwipeModeProps> = ({ recipes, onBack, onOp
                         <div className="absolute -bottom-24 left-0 right-0 px-8 flex items-center justify-center gap-6 sm:gap-10 z-50">
                             <button 
                                 onClick={() => activeCardRef.current?.triggerVote(-1)} 
+                                aria-label="Not this one"
                                 disabled={animating} 
                                 className="group flex items-center justify-center size-14 sm:size-16 rounded-full bg-white dark:bg-card-dark shadow-xl hover:scale-110 active:scale-95 transition-all duration-200 border border-border-thin dark:border-border-dark disabled:opacity-50"
                             >
@@ -337,6 +339,7 @@ const RecipeSwipeMode: React.FC<RecipeSwipeModeProps> = ({ recipes, onBack, onOp
                             </button>
                             <button 
                                 onClick={() => activeCardRef.current?.triggerVote(0)} 
+                                aria-label="Skip"
                                 disabled={animating} 
                                 className="group flex items-center justify-center size-10 sm:size-12 rounded-full bg-white dark:bg-card-dark shadow-xl hover:scale-110 active:scale-95 transition-all duration-200 border border-border-thin dark:border-border-dark disabled:opacity-50"
                             >
@@ -344,6 +347,7 @@ const RecipeSwipeMode: React.FC<RecipeSwipeModeProps> = ({ recipes, onBack, onOp
                             </button>
                             <button 
                                 onClick={() => activeCardRef.current?.triggerVote(1)} 
+                                aria-label="Like"
                                 disabled={animating} 
                                 className="group flex items-center justify-center size-14 sm:size-16 rounded-full bg-forest-green dark:bg-accent-herb shadow-xl hover:scale-110 active:scale-95 transition-all duration-200 disabled:opacity-50"
                             >
@@ -353,7 +357,7 @@ const RecipeSwipeMode: React.FC<RecipeSwipeModeProps> = ({ recipes, onBack, onOp
                     </div>
                 )}
             </div>
-        </div>
+        </Dialog>
     );
 };
 

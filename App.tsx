@@ -29,6 +29,7 @@ import MissingIngredientsBanner from './components/MissingIngredientsBanner';
 import TimerBar from './components/TimerBar';
 import { KitchenTimer } from './utils/timers';
 import { createSampleRecipes } from './utils/sampleRecipes';
+import { isDialogOpen } from './components/Dialog';
 
 const getRecipeSignature = (r: Recipe) => {
     if (!r) return "";
@@ -245,18 +246,8 @@ const App: React.FC = () => {
 
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        // Close modals in order of priority (most specific/nested first)
-        if (showDeleteModal) {
-          setShowDeleteModal(false);
-          return;
-        }
-        if (showAuthModal) {
-          closeAuthModal();
-          return;
-        }
-        // The recipe form handles Escape itself, because it may hold changes that aren't saved
-        if (isFormOpen || editingRecipe) return;
+      // An open dialog handles its own Escape key
+      if (e.key === 'Escape' && !isDialogOpen()) {
         if (activeRecipeId) {
           setActiveRecipeId(null);
           return;
@@ -1044,7 +1035,7 @@ const App: React.FC = () => {
         </div>
 
         {/* Desktop Sidebar Toggle */}
-        <button 
+        <button aria-label={isSidebarCollapsed ? 'Wider menu' : 'Narrower menu'} 
             onClick={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
             className="hidden md:flex absolute -right-3 top-20 bg-white dark:bg-card-dark border border-border-thin dark:border-border-dark rounded-full p-1 text-text-secondary hover:text-forest-green dark:hover:text-white shadow-sm z-50 items-center justify-center transition-colors"
         >
@@ -1272,12 +1263,12 @@ const App: React.FC = () => {
                 {currentView === 'recipes' && (
                     <div className="flex-1 flex flex-col h-full overflow-hidden">
                         <div className="md:hidden p-4 flex items-center gap-3 bg-bg-white dark:bg-sidebar-dark border-b border-border-thin dark:border-border-dark sticky top-0 z-40">
-                            <button onClick={() => setIsMobileMenuOpen(true)} className="p-1 -ml-1 shrink-0 text-text-main dark:text-white">
+                            <button onClick={() => setIsMobileMenuOpen(true)} aria-label="Menu" className="p-1 -ml-1 shrink-0 text-text-main dark:text-white">
                                 <Menu size={24} />
                             </button>
                             <div className="relative flex-1 group">
                                 <Search className="absolute left-0 top-1/2 -translate-y-1/2 text-text-secondary dark:text-text-secondary-dark group-focus-within:text-forest-green dark:group-focus-within:text-accent-herb transition-colors" size={18} />
-                                <input type="text" value={searchQuery} onChange={e => setSearchQuery(e.target.value)} placeholder="Search for recipes..." className="w-full pl-8 pr-4 py-2 bg-transparent border-b border-border-thin dark:border-border-dark focus:border-forest-green dark:focus:border-accent-herb focus:ring-0 text-base text-text-main dark:text-white placeholder:text-text-secondary outline-none transition-all font-normal" />
+                                <input type="text" value={searchQuery} onChange={e => setSearchQuery(e.target.value)} placeholder="Search for recipes..." aria-label="Search for recipes" className="w-full pl-8 pr-4 py-2 bg-transparent border-b border-border-thin dark:border-border-dark focus:border-forest-green dark:focus:border-accent-herb focus:ring-0 text-base text-text-main dark:text-white placeholder:text-text-secondary outline-none transition-all font-normal" />
                             </div>
                             <div className="flex items-center gap-1">
                                 <SortMenu 
@@ -1298,7 +1289,7 @@ const App: React.FC = () => {
                                 <div className="flex flex-col md:flex-row gap-4 justify-between items-center">
                                     <div className="relative flex-1 max-w-xl hidden md:block group">
                                         <Search className="absolute left-0 top-1/2 -translate-y-1/2 text-text-secondary dark:text-text-secondary-dark group-focus-within:text-forest-green dark:group-focus-within:text-accent-herb transition-colors" size={20} />
-                                        <input type="text" value={searchQuery} onChange={e => setSearchQuery(e.target.value)} placeholder="Search for recipes..." className="w-full pl-8 pr-4 py-3 bg-transparent border-b border-border-thin dark:border-border-dark focus:border-forest-green dark:focus:border-accent-herb focus:ring-0 text-base text-text-main dark:text-white placeholder:text-text-secondary outline-none transition-all font-normal" />
+                                        <input type="text" value={searchQuery} onChange={e => setSearchQuery(e.target.value)} placeholder="Search for recipes..." aria-label="Search for recipes" className="w-full pl-8 pr-4 py-3 bg-transparent border-b border-border-thin dark:border-border-dark focus:border-forest-green dark:focus:border-accent-herb focus:ring-0 text-base text-text-main dark:text-white placeholder:text-text-secondary outline-none transition-all font-normal" />
                                     </div>
                                     <div className="hidden md:flex gap-2 items-center">
                                         <SortMenu 
@@ -1482,7 +1473,7 @@ const App: React.FC = () => {
                                     <Play size={28} fill="currentColor" className="group-hover:scale-110 transition-transform" />
                                 </button>
                             )}
-                            <button onClick={() => { setEditingRecipe(null); setIsFormOpen(true); }} className="size-16 bg-forest-green dark:bg-accent-herb text-white dark:text-black rounded-full shadow-xl hover:bg-forest-green/90 dark:hover:bg-herb-hover hover:scale-105 transition-all duration-300 group flex items-center justify-center">
+                            <button onClick={() => { setEditingRecipe(null); setIsFormOpen(true); }} aria-label="Add a recipe" title="Add a recipe" className="size-16 bg-forest-green dark:bg-accent-herb text-white dark:text-black rounded-full shadow-xl hover:bg-forest-green/90 dark:hover:bg-herb-hover hover:scale-105 transition-all duration-300 group flex items-center justify-center">
                                 <Plus size={32} className="group-hover:rotate-90 transition-transform duration-300" />
                             </button>
                         </div>
@@ -1502,7 +1493,6 @@ const App: React.FC = () => {
             onClose={() => { setIsFormOpen(false); setEditingRecipe(null); }} 
             onSave={handleSaveRecipe} 
             onDelete={handleDeleteRecipe}
-            isCovered={showDeleteModal || showAuthModal || modalState.isOpen}
         />
       )}
 

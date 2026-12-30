@@ -4,7 +4,7 @@ import { Recipe, Ingredient, RecipeCategory } from '../types';
 import { sanitize } from '../utils/validation';
 import { COMMON_SEASONINGS, normalize, isSeasoning, checkIngredientMatch } from '../utils/ingredients';
 import * as db from '../services/db';
-import { Search, Filter, AlertCircle, CheckCircle2, ChevronRight, ChefHat, X, UtensilsCrossed } from 'lucide-react';
+import { Search, Filter, AlertCircle, CheckCircle2, ChevronRight, ChefHat, X, UtensilsCrossed, Check, Clock, Menu, ShoppingBasket } from 'lucide-react';
 import Checkbox from './Checkbox';
 import SortMenu from './SortMenu';
 
@@ -173,8 +173,8 @@ const Recommendations: React.FC<RecommendationsProps> = ({ onOpenMenu, recipes, 
         
         {/* Header */}
         <div className="flex items-center gap-4 mb-2">
-            <button onClick={onOpenMenu} className="md:hidden p-2 rounded-full hover:bg-bg-subtle dark:hover:bg-white/10">
-                <span className="material-symbols-outlined">menu</span>
+            <button onClick={onOpenMenu} aria-label="Menu" className="md:hidden p-2 rounded-full hover:bg-bg-subtle dark:hover:bg-white/10">
+                <Menu size={24} />
             </button>
             <div>
                 <h1 className="text-2xl font-bold font-display text-text-main dark:text-white flex items-center gap-2">
@@ -196,7 +196,7 @@ const Recommendations: React.FC<RecommendationsProps> = ({ onOpenMenu, recipes, 
                             type="text" 
                             value={ingredientSearch} 
                             onChange={e => setIngredientSearch(e.target.value)} 
-                            placeholder="Search ingredients..." 
+                            placeholder="Search ingredients..." aria-label="Search ingredients" 
                             className="w-full pl-10 pr-4 py-2 rounded-lg bg-bg-subtle dark:bg-bg-dark border border-border-thin dark:border-border-dark focus:ring-2 focus:ring-forest-green dark:focus:ring-accent-herb focus:outline-none text-text-main dark:text-white placeholder:text-text-secondary"
                          />
                      </div>
@@ -341,7 +341,7 @@ const Recommendations: React.FC<RecommendationsProps> = ({ onOpenMenu, recipes, 
                                 <div className="p-4 flex-1 flex flex-col">
                                     <h3 className="font-bold text-lg text-text-main dark:text-white line-clamp-1 mb-1">{recipe.name}</h3>
                                     <div className="flex items-center gap-2 text-xs text-text-secondary mb-3">
-                                        <span className="material-symbols-outlined text-[14px]">schedule</span>
+                                        <Clock size={14} />
                                         {(recipe.prepTime || 0) + (recipe.cookTime || 0)} min
                                     </div>
 
@@ -349,7 +349,7 @@ const Recommendations: React.FC<RecommendationsProps> = ({ onOpenMenu, recipes, 
                                         <div className="mt-auto bg-red-50 dark:bg-red-900/20 rounded-lg p-3">
                                             <p className="text-xs font-bold text-red-600 dark:text-red-400 mb-1 uppercase tracking-wide">Missing Ingredient</p>
                                             <p className="text-sm text-red-800 dark:text-red-200 font-medium flex items-start gap-1 capitalize">
-                                                <span className="material-symbols-outlined text-[16px] shrink-0">remove_shopping_cart</span>
+                                                <ShoppingBasket size={16} className="shrink-0" />
                                                 {missing[0].item}
                                             </p>
                                         </div>
@@ -357,7 +357,7 @@ const Recommendations: React.FC<RecommendationsProps> = ({ onOpenMenu, recipes, 
                                     {isPerfect && (
                                         <div className="mt-auto">
                                             <p className="text-xs text-green-600 dark:text-green-400 font-medium flex items-center gap-1">
-                                                <span className="material-symbols-outlined text-[16px]">check</span>
+                                                <Check size={16} />
                                                 All ingredients available
                                             </p>
                                         </div>

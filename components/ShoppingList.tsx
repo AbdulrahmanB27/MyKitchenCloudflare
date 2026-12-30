@@ -1,5 +1,6 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { CheckCircle, Copy, ExternalLink, Menu, Plus, Trash2 } from 'lucide-react';
 import { ShoppingItem } from '../types';
 import * as db from '../services/db';
 import OnThisDevice from './OnThisDevice';
@@ -31,11 +32,6 @@ interface CombinedItem {
   sourceRecipeNames: Set<string>;
   itemIds: string[]; // All underlying item IDs
 }
-
-// Custom Checkbox Component matching the "Show Archived" style
-const CustomCheckbox = ({ checked, onChange }: { checked: boolean; onChange: () => void }) => (
-  <Checkbox checked={checked} onChange={onChange} size="md" />
-);
 
 const ShoppingList: React.FC<ShoppingListProps> = ({ onOpenMenu, allTags, pinnedTags, onOpenRecipe, showToast, showConfirm, showAlert }) => {
   const [items, setItems] = useState<ShoppingItem[]>([]);
@@ -253,8 +249,8 @@ const ShoppingList: React.FC<ShoppingListProps> = ({ onOpenMenu, allTags, pinned
         
         {/* Mobile Header */}
         <div className="md:hidden flex items-center gap-4 mb-6">
-          <button onClick={onOpenMenu} className="text-text-main dark:text-white p-1 -ml-1">
-            <span className="material-symbols-outlined">menu</span>
+          <button onClick={onOpenMenu} aria-label="Menu" className="text-text-main dark:text-white p-1 -ml-1">
+            <Menu size={24} />
           </button>
           <h1 className="text-2xl font-bold font-display text-text-main dark:text-white">Shopping List</h1>
         </div>
@@ -287,21 +283,21 @@ const ShoppingList: React.FC<ShoppingListProps> = ({ onOpenMenu, allTags, pinned
                 className="px-3 sm:px-4 py-2 rounded-lg bg-white dark:bg-card-dark border border-border-thin dark:border-border-dark text-text-main dark:text-gray-300 text-sm font-medium hover:bg-bg-subtle dark:hover:bg-white/5 transition-colors flex items-center justify-center gap-2 flex-grow sm:flex-grow-0"
                 title="Copy Ingredients"
               >
-                <span className="material-symbols-outlined text-base">content_copy</span>
+                <Copy size={16} />
                 Copy
               </button>
               <button 
                 onClick={clearPurchased}
                 className="px-3 sm:px-4 py-2 rounded-lg bg-white dark:bg-card-dark border border-border-thin dark:border-border-dark text-text-main dark:text-gray-300 text-sm font-medium hover:bg-bg-subtle dark:hover:bg-white/5 transition-colors flex items-center justify-center gap-2 flex-grow sm:flex-grow-0"
               >
-                <span className="material-symbols-outlined text-base">check_circle</span>
+                <CheckCircle size={16} />
                 Clear Purchased
               </button>
               <button 
                 onClick={clearAll}
                 className="px-3 sm:px-4 py-2 rounded-lg bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 text-sm font-medium hover:bg-red-100 dark:hover:bg-red-900/40 transition-colors flex items-center justify-center gap-2 w-full sm:w-auto"
               >
-                <span className="material-symbols-outlined text-base">delete</span>
+                <Trash2 size={16} />
                 Clear All
               </button>
             </div>
@@ -314,21 +310,21 @@ const ShoppingList: React.FC<ShoppingListProps> = ({ onOpenMenu, allTags, pinned
                 type="text"
                 value={newItemAmount}
                 onChange={(e) => setNewItemAmount(e.target.value)}
-                placeholder="Amt"
+                placeholder="Amt" aria-label="Amount"
                 className="w-[30%] sm:w-20 px-3 py-2 rounded-lg bg-white dark:bg-card-dark border border-border-thin dark:border-border-dark text-text-main dark:text-white focus:outline-none focus:ring-2 focus:ring-forest-green dark:focus:ring-accent-herb transition-all"
               />
               <input
                 type="text"
                 value={newItemUnit}
                 onChange={(e) => setNewItemUnit(e.target.value)}
-                placeholder="Unit"
+                placeholder="Unit" aria-label="Unit"
                 className="w-[30%] sm:w-24 px-3 py-2 rounded-lg bg-white dark:bg-card-dark border border-border-thin dark:border-border-dark text-text-main dark:text-white focus:outline-none focus:ring-2 focus:ring-forest-green dark:focus:ring-accent-herb transition-all"
               />
               <input
                 type="text"
                 value={newItemItem}
                 onChange={(e) => setNewItemItem(e.target.value)}
-                placeholder="Item (e.g. Flour)"
+                placeholder="Item (e.g. Flour)" aria-label="Item"
                 className="flex-1 min-w-0 hidden sm:block px-4 py-2 rounded-lg bg-white dark:bg-card-dark border border-border-thin dark:border-border-dark text-text-main dark:text-white focus:outline-none focus:ring-2 focus:ring-forest-green dark:focus:ring-accent-herb transition-all"
               />
               <button
@@ -336,7 +332,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({ onOpenMenu, allTags, pinned
                 disabled={!newItemItem.trim()}
                 className="hidden sm:flex px-6 py-2 rounded-lg bg-forest-green dark:bg-accent-herb text-white dark:text-black font-bold hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed items-center justify-center gap-2 shrink-0"
               >
-                <span className="material-symbols-outlined text-base">add</span>
+                <Plus size={16} />
                 Add
               </button>
             </div>
@@ -345,7 +341,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({ onOpenMenu, allTags, pinned
                 type="text"
                 value={newItemItem}
                 onChange={(e) => setNewItemItem(e.target.value)}
-                placeholder="Item (e.g. Flour)"
+                placeholder="Item (e.g. Flour)" aria-label="Item"
                 className="flex-1 min-w-0 px-4 py-2 rounded-lg bg-white dark:bg-card-dark border border-border-thin dark:border-border-dark text-text-main dark:text-white focus:outline-none focus:ring-2 focus:ring-forest-green dark:focus:ring-accent-herb transition-all"
               />
               <button
@@ -353,7 +349,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({ onOpenMenu, allTags, pinned
                 disabled={!newItemItem.trim()}
                 className="px-6 py-2 rounded-lg bg-forest-green dark:bg-accent-herb text-white dark:text-black font-bold hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 shrink-0"
               >
-                <span className="material-symbols-outlined text-base">add</span>
+                <Plus size={16} />
                 Add
               </button>
             </div>
@@ -379,7 +375,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({ onOpenMenu, allTags, pinned
                                     className="show-on-hover p-1 text-forest-green dark:text-accent-herb hover:bg-forest-green/10 dark:hover:bg-accent-herb/10 rounded"
                                     title="Go to Recipe"
                                  >
-                                    <span className="material-symbols-outlined text-lg">open_in_new</span>
+                                    <ExternalLink size={18} />
                                  </button>
                              )}
                         </div>
@@ -394,7 +390,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({ onOpenMenu, allTags, pinned
                             className="flex items-center gap-3 p-2 hover:bg-bg-subtle dark:hover:bg-bg-dark rounded-lg group transition-colors"
                         >
                             <div className="flex-1 flex items-center gap-3 cursor-pointer" onClick={() => toggleItem(item)}>
-                                <CustomCheckbox checked={item.isChecked} onChange={() => toggleItem(item)} />
+                                <Checkbox checked={item.isChecked} onChange={() => toggleItem(item)} ariaLabel={describeListItem(item)} />
                                 <span className={`flex-1 text-text-main dark:text-gray-200 font-medium group-hover:text-forest-green dark:group-hover:text-accent-herb transition-colors ${item.isChecked ? 'line-through opacity-60' : ''}`}>
                                 {describeListItem(item)}
                                 </span>
@@ -404,7 +400,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({ onOpenMenu, allTags, pinned
                                 className="show-on-hover p-2 -my-1 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 rounded"
                                 title="Remove Item"
                             >
-                                <span className="material-symbols-outlined text-lg">delete</span>
+                                <Trash2 size={18} />
                             </button>
                         </div>
                         ))}
@@ -423,7 +419,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({ onOpenMenu, allTags, pinned
                         className="flex items-start gap-3 p-4 bg-white dark:bg-card-dark rounded-xl shadow-sm border border-border-thin dark:border-border-dark group transition-all"
                     >
                         <div className="mt-1 cursor-pointer" onClick={() => toggleCombinedItem(item)}>
-                            <CustomCheckbox checked={item.isChecked} onChange={() => toggleCombinedItem(item)} />
+                            <Checkbox checked={item.isChecked} onChange={() => toggleCombinedItem(item)} ariaLabel={formatListItem(item.qty, item.unit, item.text)} />
                         </div>
                         <div className="flex-1 flex flex-col cursor-pointer" onClick={() => toggleCombinedItem(item)}>
                             <span className={`text-text-main dark:text-gray-200 font-bold group-hover:text-forest-green dark:group-hover:text-accent-herb transition-colors ${item.isChecked ? 'line-through opacity-60' : ''}`}>
@@ -447,7 +443,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({ onOpenMenu, allTags, pinned
                             className="show-on-hover p-2 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg"
                             title="Remove All"
                         >
-                            <span className="material-symbols-outlined">delete</span>
+                            <Trash2 size={24} />
                         </button>
                     </div>
                 ))}

@@ -5,8 +5,9 @@ import { sanitize } from '../utils/validation';
 import { addDays, getStartOfWeek, toLocalDateKey } from '../utils/dates';
 import * as db from '../services/db';
 import OnThisDevice from './OnThisDevice';
+import Dialog from './Dialog';
 import { findRecipeById, planWeekItems } from '../utils/shopping';
-import { ChevronLeft, ChevronRight, Plus, Calendar, Search, Trash2, ShoppingCart } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Plus, Calendar, Search, Trash2, ShoppingCart, Menu, Timer, X } from 'lucide-react';
 
 interface MealPlannerProps {
   onOpenMenu: () => void;
@@ -131,8 +132,8 @@ const MealPlanner: React.FC<MealPlannerProps> = ({ onOpenMenu, allRecipes, showT
             {/* Header */}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                  <div className="flex items-center gap-4">
-                     <button onClick={onOpenMenu} className="md:hidden p-2 rounded-full hover:bg-bg-subtle dark:hover:bg-white/10">
-                         <span className="material-symbols-outlined">menu</span>
+                     <button onClick={onOpenMenu} aria-label="Menu" className="md:hidden p-2 rounded-full hover:bg-bg-subtle dark:hover:bg-white/10">
+                         <Menu size={24} />
                      </button>
                      <div>
                          <h1 className="text-2xl font-bold font-display text-text-main dark:text-white">Meal Calendar</h1>
@@ -141,11 +142,11 @@ const MealPlanner: React.FC<MealPlannerProps> = ({ onOpenMenu, allRecipes, showT
                  </div>
                  
                  <div className="flex items-center gap-2 bg-white dark:bg-card-dark p-1 rounded-lg border border-border-thin dark:border-border-dark shadow-sm">
-                     <button onClick={() => changeWeek(-1)} className="p-2 hover:bg-bg-subtle dark:hover:bg-white/10 rounded-md"><ChevronLeft size={20} /></button>
+                     <button onClick={() => changeWeek(-1)} aria-label="Previous week" className="p-2 hover:bg-bg-subtle dark:hover:bg-white/10 rounded-md"><ChevronLeft size={20} /></button>
                      <span className="px-4 font-mono font-bold text-sm text-text-main dark:text-white">
                          {weekDays[0].toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} - {weekDays[6].toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
                      </span>
-                     <button onClick={() => changeWeek(1)} className="p-2 hover:bg-bg-subtle dark:hover:bg-white/10 rounded-md"><ChevronRight size={20} /></button>
+                     <button onClick={() => changeWeek(1)} aria-label="Next week" className="p-2 hover:bg-bg-subtle dark:hover:bg-white/10 rounded-md"><ChevronRight size={20} /></button>
                  </div>
 
                  <button onClick={addToShoppingList} className="btn-secondary flex items-center gap-2">
@@ -182,13 +183,14 @@ const MealPlanner: React.FC<MealPlannerProps> = ({ onOpenMenu, allRecipes, showT
                                                 </button>
                                                 <div className="text-sm font-bold text-text-main dark:text-white line-clamp-2 leading-tight mb-1 pr-6">{recipe.name}</div>
                                                 <div className="flex items-center gap-1 text-[10px] text-text-secondary">
-                                                    <span className="material-symbols-outlined text-[10px]">timer</span>
+                                                    <Timer size={10} />
                                                     {(recipe.prepTime || 0) + (recipe.cookTime || 0)}m
                                                 </div>
                                             </div>
                                         ) : (
                                             <button 
                                                 onClick={() => openPicker(dateStr, slot)}
+                                                aria-label={`Add ${slot} on ${day.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}`}
                                                 className="p-3 rounded-lg border-2 border-dashed border-border-thin dark:border-border-dark hover:border-forest-green dark:hover:border-accent-herb hover:bg-forest-green/5 dark:hover:bg-accent-herb/5 text-text-secondary transition-all flex items-center justify-center gap-1 h-[60px]"
                                             >
                                                 <Plus size={16} />
@@ -207,10 +209,10 @@ const MealPlanner: React.FC<MealPlannerProps> = ({ onOpenMenu, allRecipes, showT
         {isPickerOpen && (
             <div className="fixed inset-0 z-[150] flex items-center justify-center p-4">
                 <div className="absolute inset-0 bg-bg-dark/80 backdrop-blur-sm" onClick={() => setIsPickerOpen(false)}></div>
-                <div className="relative w-full max-w-lg bg-white dark:bg-card-dark rounded-2xl shadow-xl flex flex-col max-h-[80vh] border border-border-thin dark:border-border-dark">
+                <Dialog label="Select meal" onClose={() => setIsPickerOpen(false)} className="relative w-full max-w-lg bg-white dark:bg-card-dark rounded-2xl shadow-xl flex flex-col max-h-[80vh] border border-border-thin dark:border-border-dark">
                     <div className="p-4 border-b border-border-thin dark:border-border-dark flex justify-between items-center">
                         <h3 className="font-bold text-lg text-text-main dark:text-white">Select Meal</h3>
-                        <button onClick={() => setIsPickerOpen(false)} className="text-text-secondary hover:text-text-main dark:hover:text-white"><span className="material-symbols-outlined">close</span></button>
+                        <button onClick={() => setIsPickerOpen(false)} aria-label="Close" className="text-text-secondary hover:text-text-main dark:hover:text-white"><X size={24} /></button>
                     </div>
                     
                     <div className="p-4 border-b border-border-thin dark:border-border-dark">
@@ -221,7 +223,7 @@ const MealPlanner: React.FC<MealPlannerProps> = ({ onOpenMenu, allRecipes, showT
                                 type="text" 
                                 value={searchQuery} 
                                 onChange={e => setSearchQuery(e.target.value)} 
-                                placeholder="Search recipes..." 
+                                placeholder="Search recipes..." aria-label="Search recipes" 
                                 className="w-full pl-10 pr-4 py-2 rounded-lg bg-bg-subtle dark:bg-bg-dark border-none focus:ring-2 focus:ring-forest-green dark:focus:ring-accent-herb text-text-main dark:text-white placeholder:text-text-secondary"
                              />
                          </div>
@@ -243,7 +245,7 @@ const MealPlanner: React.FC<MealPlannerProps> = ({ onOpenMenu, allRecipes, showT
                         ))}
                         {filteredRecipes.length === 0 && <p className="text-center p-4 text-text-secondary">No matching recipes.</p>}
                     </div>
-                </div>
+                </Dialog>
             </div>
         )}
     </div>

@@ -2,11 +2,12 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Restaurant, VoteSession, Vote } from '../types';
 import * as db from '../services/db';
-import { Search, Plus, Star, UtensilsCrossed, ThumbsUp, ThumbsDown, Loader, ArrowRight, Clock, BadgeCheck, Heart, Trash2, X, RotateCcw, CheckCircle, MapPin, ExternalLink, Image as ImageIcon, Upload, Lock, Users, ChevronDown, Play, WifiOff, BarChart3, Trophy, Check, ChefHat } from 'lucide-react';
+import { Search, Plus, Star, UtensilsCrossed, ThumbsUp, ThumbsDown, Loader, ArrowRight, Clock, BadgeCheck, Heart, Trash2, X, RotateCcw, CheckCircle, MapPin, ExternalLink, Image as ImageIcon, Upload, Lock, Users, ChevronDown, Play, WifiOff, BarChart3, Trophy, Check, ChefHat, ArrowLeft, Menu } from 'lucide-react';
 import Checkbox from './Checkbox';
 import AuthModal from './AuthModal';
 import DeleteConfirmationModal from './DeleteConfirmationModal';
 import SortMenu from './SortMenu';
+import Dialog from './Dialog';
 import { v4 as uuidv4 } from 'uuid';
 import { sanitize, isNotEmpty, isValidUrl } from '../utils/validation';
 import { prepareImage } from '../utils/image';
@@ -198,13 +199,13 @@ const SwipeableCard: React.FC<SwipeableCardProps> = ({
             
             {/* Buttons - Outside card to stay fixed and below */}
             <div className="absolute -bottom-24 left-0 right-0 px-8 flex items-center justify-center gap-6 sm:gap-10 pointer-events-auto z-30">
-                <button onClick={() => finishVote(-1)} disabled={animating} className="group pointer-events-auto relative flex items-center justify-center size-16 rounded-full bg-white dark:bg-card-dark shadow-xl hover:scale-110 active:scale-95 transition-all duration-200 border border-border-thin dark:border-border-dark">
+                <button onClick={() => finishVote(-1)} aria-label="Not this one" disabled={animating} className="group pointer-events-auto relative flex items-center justify-center size-16 rounded-full bg-white dark:bg-card-dark shadow-xl hover:scale-110 active:scale-95 transition-all duration-200 border border-border-thin dark:border-border-dark">
                     <X className="text-red-500" size={32} />
                 </button>
-                <button onClick={() => finishVote(0)} disabled={animating} className="group pointer-events-auto relative flex items-center justify-center size-12 rounded-full bg-white dark:bg-card-dark shadow-xl hover:scale-110 active:scale-95 transition-all duration-200 -mt-4 border border-border-thin dark:border-border-dark">
+                <button onClick={() => finishVote(0)} aria-label="Skip" disabled={animating} className="group pointer-events-auto relative flex items-center justify-center size-12 rounded-full bg-white dark:bg-card-dark shadow-xl hover:scale-110 active:scale-95 transition-all duration-200 -mt-4 border border-border-thin dark:border-border-dark">
                     <ArrowRight className="text-blue-400" size={24} />
                 </button>
-                <button onClick={() => finishVote(1)} disabled={animating} className="group pointer-events-auto relative flex items-center justify-center size-16 rounded-full bg-forest-green shadow-xl shadow-forest-green/30 hover:scale-110 active:scale-95 transition-all duration-200">
+                <button onClick={() => finishVote(1)} aria-label="Like" disabled={animating} className="group pointer-events-auto relative flex items-center justify-center size-16 rounded-full bg-forest-green shadow-xl shadow-forest-green/30 hover:scale-110 active:scale-95 transition-all duration-200">
                     <Heart className="text-white fill-white" size={32} />
                 </button>
             </div>
@@ -836,8 +837,8 @@ const RestaurantList: React.FC<RestaurantListProps> = ({ onOpenMenu, showToast, 
         return (
             <div className="flex-1 flex flex-col items-center justify-center p-8 bg-bg-white dark:bg-bg-dark animate-in fade-in">
                 <div className="w-full max-w-sm space-y-6 text-center">
-                    <button onClick={() => setJoinView(false)} className="absolute top-4 left-4 p-2 rounded-full hover:bg-bg-subtle dark:hover:bg-white/10 text-text-secondary">
-                        <span className="material-symbols-outlined">arrow_back</span>
+                    <button onClick={() => setJoinView(false)} aria-label="Back" className="absolute top-4 left-4 p-2 rounded-full hover:bg-bg-subtle dark:hover:bg-white/10 text-text-secondary">
+                        <ArrowLeft size={24} />
                     </button>
                     <h2 className="text-2xl font-bold font-display text-text-main dark:text-white">Join Session</h2>
                     <input 
@@ -865,8 +866,8 @@ const RestaurantList: React.FC<RestaurantListProps> = ({ onOpenMenu, showToast, 
                     <div className="flex items-center justify-between h-16 gap-3">
                         <div className="flex items-center gap-3 shrink-0">
                             {onOpenMenu && (
-                                <button onClick={onOpenMenu} className="p-2 -ml-2 rounded-full hover:bg-bg-subtle dark:hover:bg-white/10 text-text-secondary">
-                                    <span className="material-symbols-outlined">menu</span>
+                                <button onClick={onOpenMenu} aria-label="Menu" className="p-2 -ml-2 rounded-full hover:bg-bg-subtle dark:hover:bg-white/10 text-text-secondary">
+                                    <Menu size={24} />
                                 </button>
                             )}
                         </div>
@@ -877,7 +878,7 @@ const RestaurantList: React.FC<RestaurantListProps> = ({ onOpenMenu, showToast, 
                                     <Search className="absolute left-0 top-1/2 -translate-y-1/2 text-text-secondary group-focus-within:text-forest-green dark:group-focus-within:text-accent-herb transition-colors" size={18} />
                                     <input 
                                         type="text" 
-                                        placeholder="Search..." 
+                                        placeholder="Search..." aria-label="Search" 
                                         value={searchQuery}
                                         onChange={e => setSearchQuery(e.target.value)}
                                         className="w-full pl-8 pr-4 py-2 bg-transparent border-b border-border-thin dark:border-border-dark text-sm font-medium text-text-main dark:text-white placeholder-text-secondary focus:border-forest-green dark:focus:border-accent-herb transition-all outline-none"
@@ -898,7 +899,7 @@ const RestaurantList: React.FC<RestaurantListProps> = ({ onOpenMenu, showToast, 
                             {view === 'decide' && activeSession && (
                                 <div className="flex gap-2">
                                     <button 
-                                        onClick={() => setShowResults(!showResults)}
+                                        aria-label={showResults ? 'Hide results' : 'Show results'} onClick={() => setShowResults(!showResults)}
                                         className={`p-2 rounded-lg shadow-sm transition-all ${showResults ? 'bg-forest-green dark:bg-accent-herb text-white dark:text-black' : 'bg-white dark:bg-card-dark border border-border-thin dark:border-border-dark text-text-secondary'}`}
                                     >
                                         <BarChart3 size={18} />
@@ -927,7 +928,7 @@ const RestaurantList: React.FC<RestaurantListProps> = ({ onOpenMenu, showToast, 
                                             type="text" 
                                             value={searchQuery} 
                                             onChange={e => setSearchQuery(e.target.value)} 
-                                            placeholder="Search places..." 
+                                            placeholder="Search places..." aria-label="Search places" 
                                             className="w-full pl-8 pr-4 py-3 bg-transparent border-b border-border-thin dark:border-border-dark focus:border-forest-green dark:focus:border-accent-herb focus:ring-0 text-base text-text-main dark:text-white placeholder:text-text-secondary outline-none transition-all font-normal" 
                                         />
                                     </div>
@@ -1035,7 +1036,7 @@ const RestaurantList: React.FC<RestaurantListProps> = ({ onOpenMenu, showToast, 
                             ) : !activeSession ? (
                                 <div className="w-full max-w-md mx-auto bg-white dark:bg-card-dark rounded-3xl shadow-xl overflow-hidden flex flex-col h-[85vh] max-h-[800px] relative">
                                     <button 
-                                        onClick={() => setView('list')}
+                                        onClick={() => setView('list')} aria-label="Close"
                                         className="absolute top-4 right-4 p-2 rounded-full hover:bg-bg-subtle dark:hover:bg-white/10 z-10"
                                     >
                                         <X size={20} className="text-text-secondary"/>
@@ -1161,8 +1162,8 @@ const RestaurantList: React.FC<RestaurantListProps> = ({ onOpenMenu, showToast, 
                                                                     {/* Only show voting buttons in List Mode, NOT in Results View of Swipe Mode */}
                                                                     {(activeSession.mode === 'list' || (!activeSession.mode && selectedMode === 'list')) && !showResults && (
                                                                         <div className="flex items-center gap-2">
-                                                                            <button onClick={() => submitVote(r.id, -1)} className={`p-2 rounded-full ${myVote === -1 ? 'bg-red-500 text-white' : 'bg-gray-100 dark:bg-white/5 text-gray-400 hover:bg-gray-200 dark:hover:bg-white/10'}`}><ThumbsDown size={18}/></button>
-                                                                            <button onClick={() => submitVote(r.id, 1)} className={`p-2 rounded-full ${myVote === 1 ? 'bg-green-500 text-white' : 'bg-gray-100 dark:bg-white/5 text-gray-400 hover:bg-gray-200 dark:hover:bg-white/10'}`}><ThumbsUp size={18}/></button>
+                                                                            <button onClick={() => submitVote(r.id, -1)} aria-label={`Vote against ${r.name}`} className={`p-2 rounded-full ${myVote === -1 ? 'bg-red-500 text-white' : 'bg-gray-100 dark:bg-white/5 text-gray-400 hover:bg-gray-200 dark:hover:bg-white/10'}`}><ThumbsDown size={18}/></button>
+                                                                            <button onClick={() => submitVote(r.id, 1)} aria-label={`Vote for ${r.name}`} className={`p-2 rounded-full ${myVote === 1 ? 'bg-green-500 text-white' : 'bg-gray-100 dark:bg-white/5 text-gray-400 hover:bg-gray-200 dark:hover:bg-white/10'}`}><ThumbsUp size={18}/></button>
                                                                         </div>
                                                                     )}
                                                                 </div>
@@ -1273,7 +1274,7 @@ const RestaurantList: React.FC<RestaurantListProps> = ({ onOpenMenu, showToast, 
             {isFormOpen && (
                 <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6">
                     <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setIsFormOpen(false)}></div>
-                    <form onSubmit={handleSave} className="relative w-full max-w-4xl bg-white dark:bg-card-dark rounded-3xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden transform transition-all border border-border-thin dark:border-border-dark" onClick={e => e.stopPropagation()}>
+                    <Dialog as="form" label={editingId ? 'Edit place' : 'Add a place'} onClose={() => setIsFormOpen(false)} onSubmit={handleSave} className="relative w-full max-w-4xl bg-white dark:bg-card-dark rounded-3xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden transform transition-all border border-border-thin dark:border-border-dark" onClick={e => e.stopPropagation()}>
                         
                         {/* Header */}
                         <div className="flex items-center justify-between px-6 py-4 border-b border-border-thin dark:border-border-dark bg-white dark:bg-card-dark">
@@ -1285,7 +1286,7 @@ const RestaurantList: React.FC<RestaurantListProps> = ({ onOpenMenu, showToast, 
                                     {editingId ? 'Edit Gem' : 'Add New Gem'}
                                 </h2>
                             </div>
-                            <button type="button" onClick={() => setIsFormOpen(false)} className="p-2 rounded-full hover:bg-bg-subtle dark:hover:bg-white/10 transition-colors text-text-secondary">
+                            <button type="button" onClick={() => setIsFormOpen(false)} aria-label="Close" className="p-2 rounded-full hover:bg-bg-subtle dark:hover:bg-white/10 transition-colors text-text-secondary">
                                 <X size={20} />
                             </button>
                         </div>
@@ -1301,14 +1302,14 @@ const RestaurantList: React.FC<RestaurantListProps> = ({ onOpenMenu, showToast, 
                                     <div className="bg-white dark:bg-card-dark p-5 rounded-2xl shadow-sm border border-border-thin dark:border-border-dark space-y-4">
                                         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                             <div className="col-span-1 md:col-span-2">
-                                                <label className="block text-xs font-bold text-text-secondary uppercase tracking-wider mb-1">Name</label>
-                                                <input required type="text" value={formData.name || ''} onChange={e => setFormData({...formData, name: e.target.value})} className="w-full rounded-xl border-border-thin dark:border-border-dark bg-bg-subtle dark:bg-black/20 px-4 py-3 text-sm focus:border-forest-green dark:focus:border-accent-herb focus:ring-forest-green dark:focus:ring-accent-herb text-text-main dark:text-white placeholder-gray-400 font-medium transition-all outline-none border" placeholder="Restaurant Name" />
+                                                <label htmlFor="place-name" className="block text-xs font-bold text-text-secondary uppercase tracking-wider mb-1">Name</label>
+                                                <input id="place-name" required type="text" value={formData.name || ''} onChange={e => setFormData({...formData, name: e.target.value})} className="w-full rounded-xl border-border-thin dark:border-border-dark bg-bg-subtle dark:bg-black/20 px-4 py-3 text-sm focus:border-forest-green dark:focus:border-accent-herb focus:ring-forest-green dark:focus:ring-accent-herb text-text-main dark:text-white placeholder-gray-400 font-medium transition-all outline-none border" placeholder="Restaurant Name" />
                                             </div>
                                             <div className="col-span-1 md:col-span-2">
-                                                <label className="block text-xs font-bold text-text-secondary uppercase tracking-wider mb-1">Cuisine Tags</label>
+                                                <label htmlFor="place-cuisine-tags" className="block text-xs font-bold text-text-secondary uppercase tracking-wider mb-1">Cuisine Tags</label>
                                                 <div className="relative">
                                                     <Search className="absolute left-3 top-3 text-gray-400" size={18} />
-                                                    <input type="text" value={Array.isArray(formData.cuisineTags) ? formData.cuisineTags.join(', ') : formData.cuisineTags || ''} onChange={e => setFormData({...formData, cuisineTags: e.target.value as any})} className="w-full pl-10 rounded-xl border-border-thin dark:border-border-dark bg-bg-subtle dark:bg-black/20 px-4 py-3 text-sm focus:border-forest-green dark:focus:border-accent-herb focus:ring-forest-green dark:focus:ring-accent-herb text-text-main dark:text-white placeholder-gray-400 font-medium transition-all outline-none border" placeholder="Italian, Pizza, Fast Food..." />
+                                                    <input id="place-cuisine-tags" type="text" value={Array.isArray(formData.cuisineTags) ? formData.cuisineTags.join(', ') : formData.cuisineTags || ''} onChange={e => setFormData({...formData, cuisineTags: e.target.value as any})} className="w-full pl-10 rounded-xl border-border-thin dark:border-border-dark bg-bg-subtle dark:bg-black/20 px-4 py-3 text-sm focus:border-forest-green dark:focus:border-accent-herb focus:ring-forest-green dark:focus:ring-accent-herb text-text-main dark:text-white placeholder-gray-400 font-medium transition-all outline-none border" placeholder="Italian, Pizza, Fast Food..." />
                                                 </div>
                                             </div>
                                         </div>
@@ -1318,10 +1319,10 @@ const RestaurantList: React.FC<RestaurantListProps> = ({ onOpenMenu, showToast, 
                                     <div className="bg-white dark:bg-card-dark p-5 rounded-2xl shadow-sm border border-border-thin dark:border-border-dark">
                                         <div className="flex flex-col sm:flex-row gap-6">
                                             <div className="flex-1">
-                                                <label className="block text-xs font-bold text-text-secondary uppercase tracking-wider mb-3">Rating</label>
+                                                <span className="block text-xs font-bold text-text-secondary uppercase tracking-wider mb-3">Rating</span>
                                                 <div className="flex flex-wrap items-center gap-2">
                                                     {[1, 2, 3].map(s => (
-                                                        <button key={s} type="button" onClick={() => setFormData({...formData, stars: s === formData.stars ? 0 : s})} className={`group p-2 rounded-xl border transition-all flex flex-col items-center gap-1 flex-1 sm:flex-none sm:min-w-[70px] ${formData.stars && formData.stars >= s ? 'bg-yellow-50 border-yellow-200 dark:bg-yellow-900/20 dark:border-yellow-900/50' : 'bg-transparent border-transparent hover:bg-bg-subtle dark:hover:bg-white/5'}`}>
+                                                        <button key={s} type="button" aria-label={`Rate ${s} of 3`} aria-pressed={(formData.stars || 0) >= s} onClick={() => setFormData({...formData, stars: s === formData.stars ? 0 : s})} className={`group p-2 rounded-xl border transition-all flex flex-col items-center gap-1 flex-1 sm:flex-none sm:min-w-[70px] ${formData.stars && formData.stars >= s ? 'bg-yellow-50 border-yellow-200 dark:bg-yellow-900/20 dark:border-yellow-900/50' : 'bg-transparent border-transparent hover:bg-bg-subtle dark:hover:bg-white/5'}`}>
                                                         <ChefHat size={24} className={`transition-all ${formData.stars && formData.stars >= s ? 'text-yellow-500 fill-yellow-500 scale-110' : 'text-gray-300 dark:text-gray-600'}`} />
                                                             <span className={`text-[10px] font-bold ${formData.stars && formData.stars >= s ? 'text-yellow-700 dark:text-yellow-400' : 'text-gray-400'}`}>
                                                                 {s === 1 ? 'Good' : s === 2 ? 'Great' : 'Super'}
@@ -1343,7 +1344,7 @@ const RestaurantList: React.FC<RestaurantListProps> = ({ onOpenMenu, showToast, 
                                             </div>
                                             <div className="w-px bg-border-thin dark:bg-border-dark hidden sm:block"></div>
                                             <div>
-                                                <label className="block text-xs font-bold text-text-secondary uppercase tracking-wider mb-3">Price</label>
+                                                <span className="block text-xs font-bold text-text-secondary uppercase tracking-wider mb-3">Price</span>
                                                 <div className="flex flex-wrap bg-bg-subtle dark:bg-black/20 p-1.5 rounded-xl border border-border-thin dark:border-border-dark">
                                                     {['$', '$$', '$$$', '$$$$'].map(p => (
                                                         <button 
@@ -1362,7 +1363,7 @@ const RestaurantList: React.FC<RestaurantListProps> = ({ onOpenMenu, showToast, 
 
                                     {/* Schedule Card */}
                                     <div className="bg-white dark:bg-card-dark p-5 rounded-2xl shadow-sm border border-border-thin dark:border-border-dark">
-                                        <label className="block text-xs font-bold text-text-secondary uppercase tracking-wider mb-3">Operating Hours</label>
+                                        <span className="block text-xs font-bold text-text-secondary uppercase tracking-wider mb-3">Operating Hours</span>
                                         {!!formData.openHours && schedule.days.length === 0 && (
                                             <p className="mb-3 text-sm text-text-main dark:text-white">{formData.openHours}</p>
                                         )}
@@ -1371,6 +1372,8 @@ const RestaurantList: React.FC<RestaurantListProps> = ({ onOpenMenu, showToast, 
                                                 <button 
                                                     key={day.id}
                                                     type="button" 
+                                                    aria-label={day.full}
+                                                    aria-pressed={schedule.days.includes(day.id)}
                                                     onClick={() => changeSchedule({ days: toggleDay(schedule.days, day.id) })}
                                                     className={`size-7 sm:size-9 shrink-0 rounded-full text-[10px] sm:text-xs font-bold transition-all flex items-center justify-center border ${schedule.days.includes(day.id) ? 'bg-forest-green dark:bg-accent-herb text-white dark:text-black border-forest-green dark:border-accent-herb shadow-md shadow-forest-green/30 dark:shadow-accent-herb/30' : 'bg-bg-subtle dark:bg-white/5 border-border-thin dark:border-border-dark text-gray-400 hover:border-forest-green/50 dark:hover:border-accent-herb/50'}`}
                                                 >
@@ -1383,6 +1386,7 @@ const RestaurantList: React.FC<RestaurantListProps> = ({ onOpenMenu, showToast, 
                                                 <Clock size={14} className="text-text-secondary ml-2 shrink-0" />
                                                 <input 
                                                     type="text"
+                                                    aria-label="Opens at"
                                                     value={parseTime(schedule.start).time} 
                                                     onChange={e => handleTimeChange(e.target.value, schedule.start, setSchedStart)}
                                                     onBlur={() => validateAndFormatTime(schedule.start, setSchedStart)}
@@ -1422,6 +1426,7 @@ const RestaurantList: React.FC<RestaurantListProps> = ({ onOpenMenu, showToast, 
                                                 <Clock size={14} className="text-text-secondary ml-2 shrink-0" />
                                                 <input 
                                                     type="text"
+                                                    aria-label="Closes at"
                                                     value={parseTime(schedule.end).time} 
                                                     onChange={e => handleTimeChange(e.target.value, schedule.end, setSchedEnd)}
                                                     onBlur={() => validateAndFormatTime(schedule.end, setSchedEnd)}
@@ -1470,19 +1475,19 @@ const RestaurantList: React.FC<RestaurantListProps> = ({ onOpenMenu, showToast, 
                                         <div className="absolute bottom-0 inset-x-0 p-3 bg-white/95 dark:bg-card-dark/95 backdrop-blur border-t border-border-thin dark:border-border-dark">
                                             <div className="flex items-center gap-2">
                                                 <MapPin size={16} className="text-forest-green dark:text-accent-herb shrink-0" />
-                                                <input type="text" value={formData.location || ''} onChange={e => setFormData({...formData, location: e.target.value})} className="w-full bg-transparent border-none p-0 text-xs font-bold text-text-main dark:text-white placeholder-gray-400 focus:ring-0" placeholder="Enter address..." />
+                                                <input type="text" value={formData.location || ''} onChange={e => setFormData({...formData, location: e.target.value})} className="w-full bg-transparent border-none p-0 text-xs font-bold text-text-main dark:text-white placeholder-gray-400 focus:ring-0" placeholder="Enter address..." aria-label="Address" />
                                             </div>
                                         </div>
                                     </div>
 
                                     {/* Cover Photo */}
                                     <div className="bg-white dark:bg-card-dark rounded-2xl shadow-sm border border-border-thin dark:border-border-dark p-5">
-                                        <label className="block text-xs font-bold text-text-secondary uppercase tracking-wider mb-2">Cover Photo</label>
+                                        <span className="block text-xs font-bold text-text-secondary uppercase tracking-wider mb-2">Cover Photo</span>
                                         
                                         <div className="relative group">
                                             {formData.image ? (
                                                 <div className="h-32 w-full rounded-xl bg-cover bg-center border border-border-thin dark:border-border-dark" style={{ backgroundImage: `url("${formData.image}")` }}>
-                                                    <button type="button" onClick={() => setFormData({...formData, image: ''})} className="absolute top-2 right-2 p-1.5 bg-black/50 text-white rounded-full hover:bg-red-500 transition-colors opacity-0 group-hover:opacity-100">
+                                                    <button type="button" onClick={() => setFormData({...formData, image: ''})} aria-label="Remove photo" className="absolute top-2 right-2 p-1.5 bg-black/50 text-white rounded-full hover:bg-red-500 show-on-hover">
                                                         <X size={14} />
                                                     </button>
                                                 </div>
@@ -1490,19 +1495,19 @@ const RestaurantList: React.FC<RestaurantListProps> = ({ onOpenMenu, showToast, 
                                                 <label className={`h-32 border-2 border-dashed border-border-thin dark:border-border-dark rounded-xl flex flex-col items-center justify-center text-center hover:border-forest-green/50 dark:hover:border-accent-herb/50 hover:bg-forest-green/5 dark:hover:bg-accent-herb/5 transition-all cursor-pointer bg-bg-subtle dark:bg-black/20 ${isUploading ? 'opacity-50 cursor-wait' : ''}`}>
                                                     {isUploading ? <Loader className="animate-spin text-forest-green dark:text-accent-herb" size={24}/> : <ImageIcon size={24} className="text-gray-400 mb-2"/>}
                                                     <p className="text-[10px] text-gray-500 font-medium">{isUploading ? 'Uploading...' : 'Drop image or click'}</p>
-                                                    <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" disabled={isUploading} />
+                                                    <input type="file" accept="image/*" onChange={handleImageUpload} className="sr-only" disabled={isUploading} />
                                                 </label>
                                             )}
                                             <div className="mt-3">
-                                                <input type="text" value={formData.image || ''} onChange={e => setFormData({...formData, image: e.target.value})} className="w-full text-[10px] p-2 rounded-lg bg-bg-subtle dark:bg-black/20 border border-border-thin dark:border-border-dark text-text-secondary placeholder-gray-400 focus:outline-none focus:border-forest-green/50 dark:focus:border-accent-herb/50" placeholder="Or paste image URL..." />
+                                                <input type="text" value={formData.image || ''} onChange={e => setFormData({...formData, image: e.target.value})} className="w-full text-[10px] p-2 rounded-lg bg-bg-subtle dark:bg-black/20 border border-border-thin dark:border-border-dark text-text-secondary placeholder-gray-400 focus:outline-none focus:border-forest-green/50 dark:focus:border-accent-herb/50" placeholder="Or paste image URL..." aria-label="Cover photo address" />
                                             </div>
                                         </div>
                                     </div>
 
                                     {/* Notes */}
                                     <div className="bg-white dark:bg-card-dark rounded-2xl shadow-sm border border-border-thin dark:border-border-dark p-5">
-                                        <label className="block text-xs font-bold text-text-secondary uppercase tracking-wider mb-2">Must Try Dish / Notes</label>
-                                        <textarea rows={3} value={formData.notes || ''} onChange={e => setFormData({...formData, notes: e.target.value})} className="w-full rounded-xl border-border-thin dark:border-border-dark bg-bg-subtle dark:bg-black/20 px-3 py-2 text-sm focus:border-forest-green dark:focus:border-accent-herb focus:ring-forest-green dark:focus:ring-accent-herb text-text-main dark:text-white placeholder-gray-400 transition-shadow resize-none outline-none border" placeholder="e.g. Spicy Rigatoni..." />
+                                        <label htmlFor="place-must-try-dish-notes" className="block text-xs font-bold text-text-secondary uppercase tracking-wider mb-2">Must Try Dish / Notes</label>
+                                        <textarea id="place-must-try-dish-notes" rows={3} value={formData.notes || ''} onChange={e => setFormData({...formData, notes: e.target.value})} className="w-full rounded-xl border-border-thin dark:border-border-dark bg-bg-subtle dark:bg-black/20 px-3 py-2 text-sm focus:border-forest-green dark:focus:border-accent-herb focus:ring-forest-green dark:focus:ring-accent-herb text-text-main dark:text-white placeholder-gray-400 transition-shadow resize-none outline-none border" placeholder="e.g. Spicy Rigatoni..." />
                                     </div>
 
                                 </div>
@@ -1590,7 +1595,7 @@ const RestaurantList: React.FC<RestaurantListProps> = ({ onOpenMenu, showToast, 
                                 </button>
                             </div>
                         </div>
-                    </form>
+                    </Dialog>
                 </div>
             )}
         </div>

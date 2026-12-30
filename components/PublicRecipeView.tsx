@@ -2,8 +2,9 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { Recipe, Ingredient, Instruction } from '../types';
 import { formatFraction } from '../utils/format';
 import { toListItem } from '../utils/shopping';
-import { User, ExternalLink, CookingPot, Lightbulb, Clock, Play, Share, Check, ShoppingCart, Copy, Link as LinkIcon, X, FileText } from 'lucide-react';
+import { User, ExternalLink, CookingPot, Lightbulb, Clock, Play, Share, Check, ShoppingCart, Copy, Link as LinkIcon, X, FileText, ArrowLeft, Utensils } from 'lucide-react';
 import CookMode from './CookMode';
+import Dialog from './Dialog';
 import * as db from '../services/db';
 
 interface PublicRecipeViewProps {
@@ -25,17 +26,6 @@ const PublicRecipeView: React.FC<PublicRecipeViewProps> = ({ recipeId, recipe: l
     const [checkedIngredients, setCheckedIngredients] = useState<Set<number>>(new Set());
 
     const [toast, setToast] = useState<{ message: string, visible: boolean }>({ message: '', visible: false });
-
-    // Escape key listener
-    useEffect(() => {
-        const handleEsc = (e: KeyboardEvent) => {
-            if (e.key === 'Escape' && showShareModal) {
-                setShowShareModal(false);
-            }
-        };
-        window.addEventListener('keydown', handleEsc);
-        return () => window.removeEventListener('keydown', handleEsc);
-    }, [showShareModal]);
 
     const showToast = (message: string) => {
         setToast({ message, visible: true });
@@ -248,12 +238,12 @@ const PublicRecipeView: React.FC<PublicRecipeViewProps> = ({ recipeId, recipe: l
     let globalIngCounter = 0;
 
     return (
-        <div className="fixed inset-0 z-50 bg-bg-white dark:bg-bg-dark overflow-y-auto animate-in fade-in">
+        <Dialog label={recipe.name} onClose={onClose} className="fixed inset-0 z-50 bg-bg-white dark:bg-bg-dark overflow-y-auto animate-in fade-in">
             <header className="sticky top-0 z-50 flex w-full items-center justify-between border-b border-border-thin dark:border-border-dark bg-bg-white/95 dark:bg-bg-dark/95 backdrop-blur-md px-4 py-3 md:px-6">
                 <div className="flex items-center gap-4">
                     {onClose && (
-                        <button onClick={onClose} className="p-2 -ml-2 rounded-full hover:bg-bg-subtle dark:hover:bg-white/10 transition-colors">
-                            <span className="material-symbols-outlined text-text-main dark:text-white">arrow_back</span>
+                        <button aria-label="Back" onClick={onClose} className="p-2 -ml-2 rounded-full hover:bg-bg-subtle dark:hover:bg-white/10 transition-colors">
+                            <ArrowLeft size={24} className="text-text-main dark:text-white" />
                         </button>
                     )}
                     <h2 className="text-lg font-bold font-display text-text-main dark:text-white line-clamp-1">{recipe.name}</h2>
@@ -311,7 +301,7 @@ const PublicRecipeView: React.FC<PublicRecipeViewProps> = ({ recipeId, recipe: l
                             <div className="flex min-w-[90px] flex-1 md:flex-none flex-col gap-1 rounded-xl border border-border-thin dark:border-border-dark bg-white dark:bg-card-dark p-3 items-center text-center shadow-sm">
                                 <p className="text-text-main dark:text-white text-xl font-bold leading-tight">{recipe.servings}</p>
                                 <div className="flex items-center gap-1 text-text-secondary">
-                                    <span className="material-symbols-outlined text-[16px]">restaurant</span>
+                                    <Utensils size={16} />
                                     <p className="text-xs font-medium uppercase tracking-wide">Yield</p>
                                 </div>
                             </div>
@@ -449,12 +439,12 @@ const PublicRecipeView: React.FC<PublicRecipeViewProps> = ({ recipeId, recipe: l
             {/* Share Modal */}
             {showShareModal && (
                 <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-bg-dark/80 backdrop-blur-sm animate-in fade-in" onClick={() => setShowShareModal(false)}>
-                    <div className="bg-white dark:bg-card-dark rounded-2xl shadow-xl w-full max-w-sm overflow-hidden animate-in zoom-in-95 duration-200" onClick={e => e.stopPropagation()}>
+                    <Dialog label="Share recipe" onClose={() => setShowShareModal(false)} className="bg-white dark:bg-card-dark rounded-2xl shadow-xl w-full max-w-sm overflow-hidden animate-in zoom-in-95 duration-200" onClick={e => e.stopPropagation()}>
                         <div className="p-4 border-b border-border-thin dark:border-border-dark flex justify-between items-center bg-bg-subtle dark:bg-bg-dark">
                             <h3 className="font-bold text-lg flex items-center gap-2 text-text-main dark:text-white">
                                 <Share size={18} className="text-forest-green dark:text-accent-herb"/> Share Recipe
                             </h3>
-                            <button onClick={() => setShowShareModal(false)} className="p-1 rounded-full hover:bg-bg-subtle dark:hover:bg-white/10 transition-colors text-text-secondary">
+                            <button onClick={() => setShowShareModal(false)} aria-label="Close" className="p-1 rounded-full hover:bg-bg-subtle dark:hover:bg-white/10 transition-colors text-text-secondary">
                                 <X size={20} />
                             </button>
                         </div>
@@ -513,10 +503,10 @@ const PublicRecipeView: React.FC<PublicRecipeViewProps> = ({ recipeId, recipe: l
                             </div>
 
                         </div>
-                    </div>
+                    </Dialog>
                 </div>
             )}
-        </div>
+        </Dialog>
     );
 };
 

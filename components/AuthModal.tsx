@@ -5,6 +5,7 @@ import { Lock, Loader, UserPlus, Users, X, ShieldAlert, LogOut, CheckCircle, Plu
 import * as db from '../services/db';
 import { describeDeviceOnlyData } from '../services/backup';
 import { sanitize, isNotEmpty } from '../utils/validation';
+import Dialog from './Dialog';
 
 interface AuthModalProps {
     onClose: () => void;
@@ -384,7 +385,7 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
 
     return (
         <div className="fixed inset-0 z-[160] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onClick={onClose}>
-            <div className="relative w-full max-w-md bg-white dark:bg-card-dark rounded-2xl shadow-2xl border border-border-thin dark:border-border-dark overflow-hidden flex flex-col max-h-[90vh]" onClick={e => e.stopPropagation()}>
+            <Dialog label="Family account" onClose={onClose} className="relative w-full max-w-md bg-white dark:bg-card-dark rounded-2xl shadow-2xl border border-border-thin dark:border-border-dark overflow-hidden flex flex-col max-h-[90vh]" onClick={e => e.stopPropagation()}>
                 
                 {/* Header with Tabs */}
                 <div className="bg-white dark:bg-card-dark border-b border-border-thin dark:border-border-dark flex flex-col">
@@ -525,7 +526,7 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
                                         >
                                             <div className="flex justify-between items-center">
                                                 <h4 className="text-sm font-bold text-text-main dark:text-white">Share "{quickShareFamily.name}"</h4>
-                                                <button onClick={() => { setActiveDrawer(null); setDrawerFamilyId(null); }} className="text-text-secondary hover:text-text-main dark:hover:text-white"><X size={16} /></button>
+                                                <button onClick={() => { setActiveDrawer(null); setDrawerFamilyId(null); }} aria-label="Close" className="text-text-secondary hover:text-text-main dark:hover:text-white"><X size={16} /></button>
                                             </div>
                                             <div className="grid grid-cols-1 gap-2">
                                                 {s.isAdmin && (
@@ -597,7 +598,7 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
                                         >
                                             <div className="flex justify-between items-center mb-4">
                                                 <h4 className="text-sm font-bold text-text-main dark:text-white">Admin Settings</h4>
-                                                <button onClick={() => { setActiveDrawer(null); setDrawerFamilyId(null); }} className="text-text-secondary hover:text-text-main dark:hover:text-white"><X size={16} /></button>
+                                                <button onClick={() => { setActiveDrawer(null); setDrawerFamilyId(null); }} aria-label="Close" className="text-text-secondary hover:text-text-main dark:hover:text-white"><X size={16} /></button>
                                             </div>
                                             
                                             <div className="flex gap-2 border-b border-border-thin dark:border-border-dark mb-4 overflow-x-auto no-scrollbar">
@@ -611,12 +612,12 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
                                                 {adminAction === 'update' && (
                                                     <>
                                                         <div>
-                                                            <label className="block text-[10px] font-bold text-text-secondary uppercase mb-1">New Access Password (Optional)</label>
-                                                            <input type="password" value={newFamilyPassword} onChange={e => setNewFamilyPassword(e.target.value)} className="w-full p-2 text-sm rounded bg-white dark:bg-card-dark border border-border-thin dark:border-border-dark outline-none focus:border-forest-green dark:focus:border-accent-herb text-text-main dark:text-white" placeholder="Leave blank to keep current" />
+                                                            <label htmlFor="family-new-access-password" className="block text-[10px] font-bold text-text-secondary uppercase mb-1">New Access Password (Optional)</label>
+                                                            <input id="family-new-access-password" type="password" value={newFamilyPassword} onChange={e => setNewFamilyPassword(e.target.value)} className="w-full p-2 text-sm rounded bg-white dark:bg-card-dark border border-border-thin dark:border-border-dark outline-none focus:border-forest-green dark:focus:border-accent-herb text-text-main dark:text-white" placeholder="Leave blank to keep current" />
                                                         </div>
                                                         <div>
-                                                            <label className="block text-[10px] font-bold text-text-secondary uppercase mb-1">New Admin Password (Optional)</label>
-                                                            <input type="password" value={newAdminPassword} onChange={e => setNewAdminPassword(e.target.value)} className="w-full p-2 text-sm rounded bg-white dark:bg-card-dark border border-border-thin dark:border-border-dark outline-none focus:border-forest-green dark:focus:border-accent-herb text-text-main dark:text-white" placeholder="Leave blank to keep current" />
+                                                            <label htmlFor="family-new-admin-password" className="block text-[10px] font-bold text-text-secondary uppercase mb-1">New Admin Password (Optional)</label>
+                                                            <input id="family-new-admin-password" type="password" value={newAdminPassword} onChange={e => setNewAdminPassword(e.target.value)} className="w-full p-2 text-sm rounded bg-white dark:bg-card-dark border border-border-thin dark:border-border-dark outline-none focus:border-forest-green dark:focus:border-accent-herb text-text-main dark:text-white" placeholder="Leave blank to keep current" />
                                                         </div>
                                                     </>
                                                 )}
@@ -627,8 +628,8 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
                                                 )}
                                                 {adminAction === 'rename' && (
                                                     <div>
-                                                        <label className="block text-[10px] font-bold text-text-secondary uppercase mb-1">New Family Name</label>
-                                                        <input required type="text" value={newFamilyName} onChange={e => setNewFamilyName(e.target.value)} className="w-full p-2 text-sm rounded bg-white dark:bg-card-dark border border-border-thin dark:border-border-dark outline-none focus:border-forest-green dark:focus:border-accent-herb text-text-main dark:text-white" placeholder="Enter new name" />
+                                                        <label htmlFor="family-new-family-name" className="block text-[10px] font-bold text-text-secondary uppercase mb-1">New Family Name</label>
+                                                        <input id="family-new-family-name" required type="text" value={newFamilyName} onChange={e => setNewFamilyName(e.target.value)} className="w-full p-2 text-sm rounded bg-white dark:bg-card-dark border border-border-thin dark:border-border-dark outline-none focus:border-forest-green dark:focus:border-accent-herb text-text-main dark:text-white" placeholder="Enter new name" />
                                                     </div>
                                                 )}
                                                 {adminAction === 'delete' && (
@@ -675,8 +676,8 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
                                                 )}
 
                                                 <div className="pt-2 border-t border-border-thin dark:border-border-dark">
-                                                    <label className="block text-[10px] font-bold text-text-secondary uppercase mb-1">Current Admin Password</label>
-                                                    <input required type="password" value={adminPassword} onChange={e => setAdminPassword(e.target.value)} className="w-full p-2 text-sm rounded bg-white dark:bg-card-dark border border-red-300 dark:border-red-900 focus:border-red-500 outline-none mb-3 text-text-main dark:text-white" placeholder={adminAction === 'images' ? "Required to check photos" : "Required to save changes"} />
+                                                    <label htmlFor="family-current-admin-password" className="block text-[10px] font-bold text-text-secondary uppercase mb-1">Current Admin Password</label>
+                                                    <input id="family-current-admin-password" required type="password" value={adminPassword} onChange={e => setAdminPassword(e.target.value)} className="w-full p-2 text-sm rounded bg-white dark:bg-card-dark border border-red-300 dark:border-red-900 focus:border-red-500 outline-none mb-3 text-text-main dark:text-white" placeholder={adminAction === 'images' ? "Required to check photos" : "Required to save changes"} />
                                                     
                                                     {adminAction === 'images' ? (
                                                         <div className="grid grid-cols-2 gap-2">
@@ -714,6 +715,7 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
                                             className="w-full max-w-[280px] bg-white dark:bg-card-dark p-6 rounded-2xl shadow-2xl border border-border-thin dark:border-border-dark flex flex-col items-center text-center space-y-4"
                                             onClick={e => e.stopPropagation()}
                                         >
+                                            <Dialog isAlert label={`Leave "${confirmLeaveFamily.name}"?`} onClose={() => setConfirmLeaveFamily(null)} className="w-full flex flex-col items-center space-y-4">
                                             <div className="p-3 bg-red-100 dark:bg-red-500/20 rounded-full text-red-500 dark:text-red-400">
                                                 <ShieldAlert size={28} />
                                             </div>
@@ -741,6 +743,7 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
                                                     Cancel
                                                 </button>
                                             </div>
+                                            </Dialog>
                                         </motion.div>
                                     </div>
                                 )}
@@ -748,8 +751,8 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
                             
                             {dataToErase && (
                                 <div className="fixed inset-0 z-[170] flex items-center justify-center p-4 bg-black/40 backdrop-blur-[2px]" onClick={() => setDataToErase(null)}>
-                                    <div role="alertdialog" aria-modal="true" aria-labelledby="log-out-title" className="w-full max-w-sm bg-white dark:bg-card-dark p-6 rounded-2xl shadow-2xl border border-border-thin dark:border-border-dark" onClick={e => e.stopPropagation()}>
-                                        <h4 id="log-out-title" className="text-base font-bold text-text-main dark:text-white">Log out and erase this device?</h4>
+                                    <Dialog isAlert label="Log out and erase this device?" onClose={() => setDataToErase(null)} className="w-full max-w-sm bg-white dark:bg-card-dark p-6 rounded-2xl shadow-2xl border border-border-thin dark:border-border-dark" onClick={e => e.stopPropagation()}>
+                                        <h4 className="text-base font-bold text-text-main dark:text-white">Log out and erase this device?</h4>
                                         {dataToErase.length > 0 ? (
                                             <>
                                                 <p className="text-sm text-text-secondary dark:text-text-secondary-dark mt-2">This erases for good:</p>
@@ -766,7 +769,7 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
                                             <button onClick={() => db.logout()} className="w-full py-3 rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-bold">Log out and erase</button>
                                             <button onClick={() => setDataToErase(null)} className="w-full py-2 text-sm font-bold text-text-secondary hover:text-text-main dark:hover:text-white">Cancel</button>
                                         </div>
-                                    </div>
+                                    </Dialog>
                                 </div>
                             )}
 
@@ -790,8 +793,8 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
                     {mode === 'invite' && (
                         <form onSubmit={handleJoinInvite} className="space-y-4">
                             <div>
-                                <label className="block text-xs font-bold text-text-secondary uppercase mb-1">Invite Link or Code</label>
-                                <textarea
+                                <label htmlFor="family-invite-link-or-code" className="block text-xs font-bold text-text-secondary uppercase mb-1">Invite Link or Code</label>
+                                <textarea id="family-invite-link-or-code"
                                     required
                                     rows={3}
                                     value={inviteCodeInput}
@@ -823,14 +826,14 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
                                 <p className="text-sm text-text-secondary dark:text-text-secondary-dark">Enter the family password to open <strong className="text-text-main dark:text-white">{familyName}</strong>.</p>
                             )}
                             <div>
-                                <label className="block text-xs font-bold text-text-secondary uppercase mb-1">Family Name</label>
-                                <input required type="text" value={familyName} onChange={e => setFamilyName(e.target.value)} className="w-full p-3 rounded-xl bg-bg-subtle dark:bg-white/5 border border-border-thin dark:border-border-dark focus:ring-2 focus:ring-forest-green dark:focus:ring-accent-herb outline-none text-text-main dark:text-white placeholder:text-gray-400 transition-all" placeholder="The Smiths" />
+                                <label htmlFor="family-family-name" className="block text-xs font-bold text-text-secondary uppercase mb-1">Family Name</label>
+                                <input id="family-family-name" required type="text" value={familyName} onChange={e => setFamilyName(e.target.value)} className="w-full p-3 rounded-xl bg-bg-subtle dark:bg-white/5 border border-border-thin dark:border-border-dark focus:ring-2 focus:ring-forest-green dark:focus:ring-accent-herb outline-none text-text-main dark:text-white placeholder:text-gray-400 transition-all" placeholder="The Smiths" />
                             </div>
                             <div>
-                                <label className="block text-xs font-bold text-text-secondary uppercase mb-1">Access Password</label>
+                                <label htmlFor="family-access-password" className="block text-xs font-bold text-text-secondary uppercase mb-1">Access Password</label>
                                 <div className="relative">
-                                    <input required type={showPassword ? 'text' : 'password'} value={password} onChange={e => setPassword(e.target.value)} className="w-full p-3 pr-10 rounded-xl bg-bg-subtle dark:bg-white/5 border border-border-thin dark:border-border-dark focus:ring-2 focus:ring-forest-green dark:focus:ring-accent-herb outline-none text-text-main dark:text-white placeholder:text-gray-400 transition-all" placeholder="Enter family password" />
-                                    <button type="button" tabIndex={-1} className="absolute right-3 top-1/2 -translate-y-1/2 text-text-secondary hover:text-text-main dark:hover:text-white transition-colors" onClick={() => setShowPassword(!showPassword)}>
+                                    <input id="family-access-password" required type={showPassword ? 'text' : 'password'} value={password} onChange={e => setPassword(e.target.value)} className="w-full p-3 pr-10 rounded-xl bg-bg-subtle dark:bg-white/5 border border-border-thin dark:border-border-dark focus:ring-2 focus:ring-forest-green dark:focus:ring-accent-herb outline-none text-text-main dark:text-white placeholder:text-gray-400 transition-all" placeholder="Enter family password" />
+                                    <button type="button" aria-label={showPassword ? 'Hide password' : 'Show password'} className="absolute right-3 top-1/2 -translate-y-1/2 text-text-secondary hover:text-text-main dark:hover:text-white transition-colors" onClick={() => setShowPassword(!showPassword)}>
                                         {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                                     </button>
                                 </div>
@@ -838,10 +841,10 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
                             
                             {mode === 'register' && (
                                 <div>
-                                    <label className="block text-xs font-bold text-text-secondary uppercase mb-1">Admin Password</label>
+                                    <label htmlFor="family-admin-password" className="block text-xs font-bold text-text-secondary uppercase mb-1">Admin Password</label>
                                     <div className="relative">
-                                        <input required type={showAdminPassword ? 'text' : 'password'} value={adminPassword} onChange={e => setAdminPassword(e.target.value)} className="w-full p-3 pr-10 rounded-xl bg-bg-subtle dark:bg-white/5 border border-border-thin dark:border-border-dark focus:ring-2 focus:ring-forest-green dark:focus:ring-accent-herb outline-none text-text-main dark:text-white placeholder:text-gray-400 transition-all" placeholder="For managing settings" />
-                                        <button type="button" tabIndex={-1} className="absolute right-3 top-1/2 -translate-y-1/2 text-text-secondary hover:text-text-main dark:hover:text-white transition-colors" onClick={() => setShowAdminPassword(!showAdminPassword)}>
+                                        <input id="family-admin-password" required type={showAdminPassword ? 'text' : 'password'} value={adminPassword} onChange={e => setAdminPassword(e.target.value)} className="w-full p-3 pr-10 rounded-xl bg-bg-subtle dark:bg-white/5 border border-border-thin dark:border-border-dark focus:ring-2 focus:ring-forest-green dark:focus:ring-accent-herb outline-none text-text-main dark:text-white placeholder:text-gray-400 transition-all" placeholder="For managing settings" />
+                                        <button type="button" aria-label={showAdminPassword ? 'Hide password' : 'Show password'} className="absolute right-3 top-1/2 -translate-y-1/2 text-text-secondary hover:text-text-main dark:hover:text-white transition-colors" onClick={() => setShowAdminPassword(!showAdminPassword)}>
                                             {showAdminPassword ? <EyeOff size={18} /> : <Eye size={18} />}
                                         </button>
                                     </div>
@@ -876,7 +879,7 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
                     )}
 
                 </div>
-            </div>
+            </Dialog>
         </div>
     );
 };

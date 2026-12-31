@@ -4,6 +4,7 @@ import { getApiBase } from './db';
 import { RECIPE_AGENT_RULES_TEXT } from './recipeAgentRules';
 import { generateSmartRecipeTitle, isGenericRecipeTitle } from '../utils/recipeTitleGenerator';
 import { parseAmount } from '../utils/amounts';
+import { describeFailure } from '../server/aiProviders';
 
 export interface VideoExtractionResult {
   hasRecipe?: boolean;
@@ -159,7 +160,7 @@ async function callDirectGemini(
             await new Promise(r => setTimeout(r, 800));
             continue;
           }
-          throw new Error(`Gemini status ${res.status}: ${errorText}`);
+          throw describeFailure('Gemini', res.status, errorText);
         }
 
         const data: any = await res.json();

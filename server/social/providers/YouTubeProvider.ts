@@ -4,6 +4,7 @@ import type {
   SocialExtractionResult,
   SocialMediaProvider,
 } from "../types";
+import { AIUnavailableError } from "../../aiProviders";
 import { GeminiRecipeExtractor } from "../geminiExtractor";
 import { CompositeMediaResolver } from "../resolvers/MediaResolver";
 import { findRecipeUrlInText, fetchSchemaRecipe } from "../resolvers/WebRecipeRecovery";
@@ -354,6 +355,7 @@ export class YouTubeProvider implements SocialMediaProvider {
         return finalizeRecipeResult(res, "youtube_direct_gemini");
       }
     } catch (err: any) {
+      if (err instanceof AIUnavailableError) throw err;
       console.warn(
         `[YouTubeProvider] Direct Gemini video understanding fell back (${err?.message || err}); resolving video stream & transcripts via yt-dlp`
       );

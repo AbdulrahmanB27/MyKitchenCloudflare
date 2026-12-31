@@ -11,10 +11,12 @@ export type Provider = "gemini" | "openai" | "claude";
 
 const parseJson = (text: string) => JSON.parse(text.replace(/```json/gi, "").replace(/```/g, "").trim());
 
-// The start of the message is for the person, the rest for the log
-function describeFailure(name: string, status: number, details: string): Error {
-  if (status === 429 || status === 503) return new Error(`${name} is busy right now. Try again in a minute.`);
-  if (status === 401 || status === 403 || /api.?key/i.test(details)) return new Error(`${name} didn't accept the API key. Check it in Settings.`);
+// The service can't be used at all right now, so another try with the same key makes no sense
+export class AIUnavailableError extends Error {}
+
+export function describeFailure(name: string, status: number, details: string): Error {
+  if (status === 429 || status === 503) return new AIUnavailableError(`${name} is busy right now, or its free limit is used up. Try again in a minute.`);
+  if (status === 401 || status === 403 || /api.?key/i.test(details)) return new AIUnavailableError(`${name} didn't accept the API key. Check it in Settings.`);
   return new Error(`${name} API error (${status}): ${details.slice(0, 300)}`);
 }
 

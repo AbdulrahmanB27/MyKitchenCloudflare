@@ -194,9 +194,13 @@ const App: React.FC = () => {
   }, []);
 
   const handleAIVideoRecipeSave = async (recipe: Recipe) => {
-    await db.upsertRecipe(recipe);
+    // For the family when signed in, and otherwise only on this device
+    const familyId = db.getCurrentFamilyId();
+    const isSignedIn = !!familyId && db.hasAuthToken();
+    const id = uuidv4();
+    await db.upsertRecipe({ ...recipe, id, familyId: isSignedIn ? familyId : 'private', shareToFamily: isSignedIn });
     await loadData();
-    setActiveRecipeId(recipe.id);
+    setActiveRecipeId(id);
     setIsAIVideoModalOpen(false);
     showToast(`"${recipe.name}" imported and added!`);
   };
@@ -1038,7 +1042,9 @@ const App: React.FC = () => {
       >
         <div className="px-4 py-6 flex items-center justify-center h-24">
             {!isSidebarCollapsed ? (
-                <div 
+                <button
+                    type="button"
+                    aria-label="MyKitchen, all recipes"
                     onClick={() => { setCurrentView('recipes'); setActiveRecipeId(null); }}
                     className="flex items-center justify-center gap-2.5 w-full cursor-pointer group select-none transition-transform hover:scale-[1.02] px-2"
                 >
@@ -1061,16 +1067,18 @@ const App: React.FC = () => {
                             decoding="sync"
                         />
                     </div>
-                </div>
+                </button>
             ) : (
-                <div 
+                <button
+                    type="button"
+                    aria-label="MyKitchen, all recipes"
                     onClick={() => { setCurrentView('recipes'); setActiveRecipeId(null); }}
                     className="flex items-center justify-center w-full cursor-pointer select-none transition-transform hover:scale-110"
                     data-tooltip="MyKitchen"
                     data-tooltip-position="right"
                 >
                     <ChefHat size={32} className="text-forest-green dark:text-accent-herb transition-colors" strokeWidth={2.4} />
-                </div>
+                </button>
             )}
         </div>
 
@@ -1531,7 +1539,7 @@ const App: React.FC = () => {
                                 <button 
                                     onClick={() => setIsRecipeSwipeMode(true)}
                                     className="size-16 bg-white dark:bg-card-dark text-forest-green dark:text-accent-herb rounded-full shadow-xl flex items-center justify-center hover:scale-105 transition-all duration-300 group"
-                                    data-tooltip="Game Mode (Swipe Recipes)"
+                                    data-tooltip="Swipe through recipes"
                                     data-tooltip-position="left"
                                 >
                                     <Play size={28} fill="currentColor" className="group-hover:scale-110 transition-transform" />
@@ -1646,16 +1654,15 @@ const App: React.FC = () => {
         onCancel={modalState.onCancel}
       />
 
-      {settings?.ai?.enabled && settings?.ai?.features?.videoExtraction && (
-        <AIVideoImportModal 
-            isOpen={isAIVideoModalOpen}
-            onClose={() => setIsAIVideoModalOpen(false)}
-            onSaveRecipe={handleAIVideoRecipeSave}
-            settings={settings}
-            showToast={showToast}
-            initialSharedUrl={sharedVideoUrl}
-        />
-      )}
+      {/* Also with the AI features off: a link shared from another app opens it, and most recipe websites don't need them */}
+      <AIVideoImportModal 
+          isOpen={isAIVideoModalOpen}
+          onClose={() => setIsAIVideoModalOpen(false)}
+          onSaveRecipe={handleAIVideoRecipeSave}
+          settings={settings}
+          showToast={showToast}
+          initialSharedUrl={sharedVideoUrl}
+      />
       
       {isMobileMenuOpen && <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-[90] md:hidden" onClick={() => setIsMobileMenuOpen(false)}></div>}
 

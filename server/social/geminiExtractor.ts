@@ -1,6 +1,6 @@
 import { GoogleGenAI, Type } from "@google/genai";
 import type { Recipe } from "../../types";
-import { GEMINI_MODELS } from "../aiProviders";
+import { describeFailure, GEMINI_MODELS } from "../aiProviders";
 import { parseAmount } from "../../utils/amounts";
 
 export const SOCIAL_RECIPE_SCHEMA = {
@@ -216,7 +216,7 @@ export class GeminiRecipeExtractor {
       }
     }
 
-    throw lastError || new Error("All Gemini models failed during recipe extraction.");
+    throw describeFailure("Gemini", Number(lastError?.status) || 0, String(lastError?.message || lastError));
   }
 
   /**

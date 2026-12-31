@@ -84,6 +84,7 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
   }, [recipeId]);
 
   const handleLanguageSelect = async (langCode: string) => {
+    setLanguageSearch('');
     if (langCode === 'original') {
       setSelectedLanguage('original');
       setTranslatedData(null);

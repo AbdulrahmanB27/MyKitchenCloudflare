@@ -2,14 +2,14 @@ import { build } from 'esbuild';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createD1, createR2 } from './d1.mjs';
 
 // One file, as Cloudflare gets it. This fails when something in the worker needs a real computer, like "fs".
 let bundled;
 async function bundle() {
     const outfile = join(mkdtempSync(join(tmpdir(), 'mykitchen-worker-')), 'worker.mjs');
-    await build({ entryPoints: ['worker.ts'], bundle: true, format: 'esm', platform: 'browser', conditions: ['workerd', 'worker'], outfile, logLevel: 'error' });
+    await build({ entryPoints: [fileURLToPath(new URL('../../worker.ts', import.meta.url))], bundle: true, format: 'esm', platform: 'browser', conditions: ['workerd', 'worker'], outfile, logLevel: 'error' });
     return pathToFileURL(outfile).href;
 }
 

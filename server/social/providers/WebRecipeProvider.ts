@@ -5,6 +5,7 @@ import type {
   SocialMediaProvider,
 } from "../types";
 import { CompositeMediaResolver } from "../resolvers/MediaResolver";
+import { AIUnavailableError } from "../../aiProviders";
 import { GeminiRecipeExtractor } from "../geminiExtractor";
 import { generateSmartRecipeTitle, isGenericRecipeTitle } from "../../../utils/recipeTitleGenerator";
 
@@ -310,6 +311,7 @@ export class WebRecipeProvider implements SocialMediaProvider {
           };
         }
       } catch (err: any) {
+        if (err instanceof AIUnavailableError) throw err;
         console.warn("[WebRecipeProvider] Gemini extraction warning:", err?.message || err);
       }
     }

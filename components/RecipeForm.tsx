@@ -999,7 +999,10 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
               {/* Mobile-only icons in header */}
               <div className="flex items-center gap-1 sm:hidden">
                   {!initialData && (
-                      <button type="button" onClick={handleImportClick} className="p-2 text-text-secondary hover:text-forest-green dark:hover:text-accent-herb transition-colors" data-tooltip="Upload JSON File"><Upload size={20} /></button>
+                      <>
+                        <button type="button" onClick={handleImportClick} className="p-2 text-text-secondary hover:text-forest-green dark:hover:text-accent-herb transition-colors" data-tooltip="Upload JSON File"><Upload size={20} /></button>
+                        <button type="button" onClick={() => setShowJsonModal(true)} className="p-2 text-text-secondary hover:text-forest-green dark:hover:text-accent-herb transition-colors" data-tooltip="Paste recipe text"><Clipboard size={20} /></button>
+                      </>
                   )}
                   {initialData?.id && onDelete && (
                       <button type="button" onClick={() => onDelete(initialData.id)} className="p-2 text-red-500 hover:text-red-600 transition-colors" data-tooltip="Delete Recipe"><Trash2 size={20} /></button>
@@ -1544,7 +1547,10 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
           {/* Desktop-only icons in footer (bottom left) */}
           <div className="hidden sm:flex items-center gap-2">
               {!initialData && (
-                  <button type="button" onClick={handleImportClick} className="p-2 text-text-secondary hover:text-forest-green dark:hover:text-accent-herb transition-colors" data-tooltip="Upload JSON File"><Upload size={20} /></button>
+                  <>
+                    <button type="button" onClick={handleImportClick} className="p-2 text-text-secondary hover:text-forest-green dark:hover:text-accent-herb transition-colors" data-tooltip="Upload JSON File"><Upload size={20} /></button>
+                    <button type="button" onClick={() => setShowJsonModal(true)} className="p-2 text-text-secondary hover:text-forest-green dark:hover:text-accent-herb transition-colors" data-tooltip="Paste recipe text"><Clipboard size={20} /></button>
+                  </>
               )}
               {initialData?.id && onDelete && (
                   <button type="button" onClick={() => onDelete(initialData.id)} className="p-2 text-red-500 hover:text-red-600 transition-colors" data-tooltip="Delete Recipe"><Trash2 size={20} /></button>

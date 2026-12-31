@@ -13,6 +13,7 @@ A recipe app for the whole kitchen: keep recipes, plan the week, get a shopping 
 ## What it does
 
 - **Recipes:** type one in, or paste it as text or JSON. Serving sizes scale every amount. Unsaved typing is kept as a draft.
+- **Import:** paste a link to a recipe website, YouTube, Instagram or TikTok, or upload a clip. See "The AI features" below for what needs a key.
 - **Cook mode:** one step at a time in large text, with the ingredients a tap away. Timers read "1 hour 15 minutes" from the step, keep going when you move on, and ring when they're done.
 - **Swipe mode:** swipe through your recipes to decide what's for dinner.
 - **Meal planner:** plan breakfast, lunch and dinner for the week, on this device.
@@ -20,8 +21,9 @@ A recipe app for the whole kitchen: keep recipes, plan the week, get a shopping 
 - **What can I make?** Pick what you have at home and see which recipes fit.
 - **Families:** share recipes with a family through an invite link or a password, and be in more than one family.
 - **Share links:** send one recipe to anyone. The link shows the recipe's name and photo.
+- **Translate:** read any recipe in one of 21 languages. The saved recipe stays as it is.
 - **Offline:** the app opens without a connection, and changes to family recipes are sent when it's back.
-- **Your data:** export everything to a file and import it again, in Settings.
+- **Your data:** export everything to a file and import it again, in Settings. On a computer with Chrome or Edge, the app can also save a backup to a folder every day.
 
 "Eat Out" (places, group voting) and voice commands are extras you can switch on in Settings.
 
@@ -39,7 +41,8 @@ A recipe app for the whole kitchen: keep recipes, plan the week, get a shopping 
 App.tsx, components/   The screens
 services/              Storage, sync, sign-in, timers, backup
 utils/                 Amounts, dates, recipe text, shopping list: plain functions, all tested
-worker.ts              The server: families, recipes, share links, photos
+worker.ts              The server: families, recipes, share links, photos, AI
+server/                Reading recipes from links and videos, for the worker and for npm run dev
 pwa/sw.js              The offline file. The build adds the list of files to it
 migrations/            The database tables, for reference
 tests/                 Tests for the app and the server
@@ -51,6 +54,26 @@ A few decisions behind it:
 - **The server checks who owns what.** A family can only change or delete its own recipes, places and photos, and the check is part of the SQL statement itself.
 - **Passwords** are stored with PBKDF2 and a salt per family. The device only keeps a sign-in token, and stays signed in when the password changes. Changing it cancels invite links.
 - **The Worker makes its own tables** and adds missing columns on the first request, without touching what's there.
+
+## The AI features
+
+They're off until someone switches on "AI Assistant" in Settings: importing from videos and clips, reading a fridge photo, meal ideas, and tidying the shopping list.
+
+They need a Gemini key, in one of two ways:
+
+- **For everyone on the site:** add a secret named `GEMINI_API_KEY` to the Worker, in Cloudflare's dashboard under Settings, Variables and Secrets, or with `npx wrangler secret put GEMINI_API_KEY`. Each person can then make 10 requests a minute with it.
+- **For one person:** their own key in Settings. It stays on their device and is sent along with their requests.
+
+Never put a key in the code, because this repository is public. Two more secrets are optional: `OPENAI_API_KEY`, for people who pick OpenAI, and `SUPADATA_API_KEY`, which reads more Instagram and TikTok posts.
+
+What works where:
+
+| | Live site (Cloudflare) | `npm run dev` with Python and yt-dlp |
+| --- | --- | --- |
+| Recipe websites | Yes, most without a key | Yes |
+| YouTube | Yes, Gemini watches the video | Yes |
+| Instagram and TikTok | From the caption, or a recipe website it links to | Also from the video itself |
+| Uploaded clips | Up to 20 MB | Up to 20 MB |
 
 ## Run it on your computer
 

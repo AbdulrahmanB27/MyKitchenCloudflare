@@ -8,6 +8,8 @@ pnpm-debug.log*
 lerna-debug.log*
 
 node_modules
+# bun.lock is the one lockfile: AI Studio keeps it up to date, and Cloudflare installs from it
+package-lock.json
 dist
 dist-ssr
 *.local

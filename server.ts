@@ -3,9 +3,9 @@ dns.setDefaultResultOrder("ipv4first");
 
 import express from "express";
 import path from "path";
+import { Readable } from "stream";
 import { createServer as createViteServer } from "vite";
 import { getPlatformProxy } from "wrangler";
-import { aiRouter } from "./server/aiRoutes";
 import { localResolvers } from "./server/social/resolvers/MediaResolver";
 import { LocalYtDlpResolver } from "./server/social/resolvers/LocalYtDlpResolver";
 
@@ -14,24 +14,6 @@ localResolvers.push(new LocalYtDlpResolver());
 async function startServer() {
   const app = express();
   const PORT = 3000;
-
-  // Middleware for CORS (Cross-Origin Resource Sharing)
-  app.use((req, res, next) => {
-    res.header("Access-Control-Allow-Origin", "*");
-    res.header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
-    res.header("Access-Control-Allow-Headers", "Origin, X-Requested-With, Content-Type, Accept, Authorization, x-ai-provider, x-gemini-api-key, x-openai-api-key, x-claude-api-key");
-    if (req.method === "OPTIONS") {
-      res.sendStatus(200);
-      return;
-    }
-    next();
-  });
-
-  // Reads large payloads (e.g. video / image base64), only for the routes here. The worker reads its own.
-  app.use(["/api/ai", "/api/import", "/api/debug"], express.json({ limit: "50mb" }));
-
-  // AI Server-Side Gemini API Routes
-  app.use("/api/ai", aiRouter);
 
   // Initialize Wrangler Cloudflare bindings (D1 Database, R2, etc.)
   // This is a local copy in .wrangler/, never the live database.
@@ -45,45 +27,6 @@ async function startServer() {
     console.warn("Failed to initialize Wrangler platform proxy:", err);
   }
 
-  // Explicit Social Import & Debug routes
-  app.post("/api/import/social", async (req, res) => {
-    try {
-      const { url, instagramCookie: bodyCookie } = req.body || {};
-      if (!url) return res.status(400).json({ error: "Missing 'url' parameter" });
-      const { socialImportService } = await import("./server/social/SocialImportService");
-      const apiKey =
-        (req.headers["x-gemini-api-key"] as string) ||
-        process.env.GEMINI_API_KEY ||
-        process.env.GOOGLE_API_KEY ||
-        process.env.API_KEY;
-      const instagramCookie =
-        (req.headers["x-instagram-cookie"] as string) || bodyCookie || undefined;
-      const result = await socialImportService.importSocialUrl(url, {
-        env: proxyEnv,
-        apiKey,
-        instagramCookie,
-      });
-      res.json(result);
-    } catch (err: any) {
-      console.error("API /api/import/social error:", err);
-      res.status(500).json({ error: err.message || "Failed to import social recipe" });
-    }
-  });
-
-  app.post("/api/debug/gemini-youtube", async (req, res) => {
-    try {
-      const { url } = req.body || {};
-      if (!url) return res.status(400).json({ error: "Missing 'url' parameter" });
-      const { handleDebugGeminiYoutube } = await import("./server/social/debugEndpoint");
-      const apiKey = (req.headers["x-gemini-api-key"] as string) || process.env.GEMINI_API_KEY;
-      const result = await handleDebugGeminiYoutube(url, apiKey);
-      res.json(result);
-    } catch (err: any) {
-      console.error("API /api/debug/gemini-youtube error:", err);
-      res.status(500).json({ error: err.message || "Failed to execute debug test" });
-    }
-  });
-
   let workerModule: any;
   try {
     workerModule = await import("./worker");
@@ -92,7 +35,8 @@ async function startServer() {
   }
   const worker = workerModule ? (workerModule.default || workerModule) : null;
 
-  // Handle API routes via worker.ts
+  // Every address under /api is answered by worker.ts, the same code that runs on the live site.
+  // Add or change them there, not here, or the live site won't have them.
   app.use("/api", async (req, res) => {
     if (!worker) {
       res.status(500).json({ error: "Worker backend non-functional" });
@@ -143,11 +87,13 @@ async function startServer() {
         }
       });
 
-      const arrayBuffer = await webRes.arrayBuffer();
-      res.send(Buffer.from(arrayBuffer));
+      // Passed on bit by bit, so that a long video import isn't cut off for staying silent
+      if (webRes.body) Readable.fromWeb(webRes.body as any).on("error", () => res.end()).pipe(res);
+      else res.end();
     } catch (err: any) {
       console.error("API Error in Express bridge:", err);
-      res.status(500).json({ error: err.message || "Internal server error" });
+      if (res.headersSent) res.end();
+      else res.status(500).json({ error: err.message || "Internal server error" });
     }
   });
 

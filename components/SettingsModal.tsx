@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useRef } from 'react';
 import {
     X, Moon, Sun, Monitor, Sparkles, Eye, EyeOff, HardDrive, FolderOpen,
     ChevronDown, ChevronRight, RefreshCw, CheckCircle2, AlertCircle,
@@ -26,7 +26,15 @@ interface SettingsModalProps {
     onExport: () => void;
     onImport: () => void;
     recipes?: Recipe[];
+    openAI?: boolean; // Opens at the box for the AI key
 }
+
+// Where people get a key, and how the services differ
+const AI_PROVIDERS: Record<AIProvider, { name: string, field: 'apiKey' | 'openaiApiKey' | 'claudeApiKey', placeholder: string, keyPage: string, note: string }> = {
+    gemini: { name: 'Gemini', field: 'apiKey', placeholder: 'Paste your Gemini key', keyPage: 'https://aistudio.google.com/apikey', note: 'Free to start, and the only one that can watch videos.' },
+    openai: { name: 'OpenAI', field: 'openaiApiKey', placeholder: 'sk-...', keyPage: 'https://platform.openai.com/api-keys', note: 'Paid by use. Reads text and photos, but can\'t watch videos.' },
+    claude: { name: 'Claude', field: 'claudeApiKey', placeholder: 'sk-ant-...', keyPage: 'https://platform.claude.com/settings/keys', note: 'Paid by use. Reads text and photos, but can\'t watch videos.' },
+};
 
 const defaultAISettings: AISettings = {
     enabled: false,
@@ -43,10 +51,11 @@ const defaultAISettings: AISettings = {
     },
 };
 
-const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, settings, onUpdateSettings, onExport, onImport, recipes = [] }) => {
+const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, settings, onUpdateSettings, onExport, onImport, recipes = [], openAI = false }) => {
     const [aiStatus, setAIStatus] = useState<AIStatus | null>(null);
     const [showKey, setShowKey] = useState(false);
-    const [showAIConfig, setShowAIConfig] = useState(false);
+    const [showAIConfig, setShowAIConfig] = useState(openAI);
+    const keyInput = useRef<HTMLInputElement>(null);
     const [showAdvanced, setShowAdvanced] = useState(false);
     const [isConnectingDir, setIsConnectingDir] = useState(false);
     const [isBackingUpNow, setIsBackingUpNow] = useState(false);
@@ -65,10 +74,19 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, settings, onUpda
         return filterRecipesByScope(recipes, currentScope).length;
     }, [recipes, currentScope]);
 
-    // Whether this site has a key of its own, so people know if they need one
+    const isAIShown = currentAI.enabled || openAI;
+    const provider = AI_PROVIDERS[currentAI.provider || 'gemini'];
+
+    // Whether this server can download Instagram videos, which the live site can't
     useEffect(() => {
-        if (currentAI.enabled) getAIStatus().then(setAIStatus);
-    }, [currentAI.enabled]);
+        if (isAIShown) getAIStatus().then(setAIStatus);
+    }, [isAIShown]);
+
+    useEffect(() => {
+        if (!openAI) return;
+        keyInput.current?.scrollIntoView({ block: 'center' });
+        keyInput.current?.focus({ preventScroll: true });
+    }, []);
 
     // AI handlers
     const handleToggleAI = (enabled: boolean) => {
@@ -85,24 +103,11 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, settings, onUpda
         });
     };
 
-    const handleUpdateAPIKey = (apiKey: string) => {
+    // Adding a key also turns the AI features on
+    const handleUpdateKey = (key: string) => {
         onUpdateSettings({
             ...settings,
-            ai: { ...currentAI, apiKey },
-        });
-    };
-
-    const handleUpdateOpenAIKey = (openaiApiKey: string) => {
-        onUpdateSettings({
-            ...settings,
-            ai: { ...currentAI, openaiApiKey },
-        });
-    };
-
-    const handleUpdateClaudeKey = (claudeApiKey: string) => {
-        onUpdateSettings({
-            ...settings,
-            ai: { ...currentAI, claudeApiKey },
+            ai: { ...currentAI, [provider.field]: key.trim(), enabled: currentAI.enabled || Boolean(key.trim()) },
         });
     };
 
@@ -221,7 +226,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, settings, onUpda
     };
 
     return (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4" onClick={onClose}>
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[170] flex items-center justify-center p-4" onClick={onClose}>
             <Dialog label="Settings" onClose={onClose} onClick={e => e.stopPropagation()} className="bg-white dark:bg-bg-dark rounded-2xl w-full max-w-lg max-h-[90vh] overflow-hidden flex flex-col shadow-2xl relative border border-border-thin dark:border-border-dark animate-in fade-in zoom-in-95 duration-150">
                 
                 {/* Header */}
@@ -316,10 +321,10 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, settings, onUpda
 
                         {/* Master AI Card */}
                         <div className="p-3.5 bg-bg-subtle dark:bg-card-dark rounded-xl border border-border-thin dark:border-border-dark space-y-3">
-                            <SettingSwitch padded={false} title="Enable AI Assistant" description="Smart video imports, fridge scanner & suggestions" checked={!!currentAI.enabled} onChange={handleToggleAI} />
+                            <SettingSwitch padded={false} title="Enable AI Assistant" description="Recipes from videos and photos, fridge scan and meal ideas. Needs your own AI key." checked={!!currentAI.enabled} onChange={handleToggleAI} />
 
                             {/* Dropdown to reveal other AI info (collapsed by default, doesn't always take over) */}
-                            {currentAI.enabled && (
+                            {isAIShown && (
                                 <div className="pt-2 border-t border-border-thin dark:border-border-dark">
                                     <button
                                         type="button"
@@ -327,9 +332,9 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, settings, onUpda
                                         className="w-full flex items-center justify-between text-xs font-semibold text-text-secondary hover:text-text-main dark:hover:text-white transition-colors cursor-pointer py-1"
                                     >
                                         <span className="flex items-center gap-1.5">
-                                            <span>Configure Provider & Capabilities</span>
+                                            <span>AI key and features</span>
                                             <span className="text-[10px] text-forest-green dark:text-accent-herb font-bold uppercase tracking-wider">
-                                                ({currentAI.provider || 'gemini'})
+                                                ({provider.name})
                                             </span>
                                         </span>
                                         {showAIConfig ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
@@ -337,96 +342,47 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ onClose, settings, onUpda
 
                                     {showAIConfig && (
                                         <div className="mt-3 space-y-3.5 animate-in fade-in duration-150">
-                                            {/* Provider Tabs */}
-                                            <div className="flex items-center justify-between text-xs">
-                                                <span className="text-text-secondary font-medium">Provider:</span>
-                                                <div className="flex p-0.5 bg-white dark:bg-bg-dark rounded-lg border border-border-thin dark:border-border-dark text-[11px]">
+                                            <div className="flex p-0.5 bg-white dark:bg-bg-dark rounded-lg border border-border-thin dark:border-border-dark text-xs">
+                                                {(Object.keys(AI_PROVIDERS) as AIProvider[]).map(id => (
                                                     <button
+                                                        key={id}
                                                         type="button"
-                                                        onClick={() => handleSelectProvider('gemini')}
-                                                        className={`px-2.5 py-1 rounded-md font-bold transition-all ${
-                                                            (!currentAI.provider || currentAI.provider === 'gemini')
-                                                                ? 'bg-forest-green dark:bg-accent-herb text-white dark:text-black shadow-xs'
-                                                                : 'text-text-secondary hover:text-text-main dark:hover:text-white'
-                                                        }`}
+                                                        onClick={() => handleSelectProvider(id)}
+                                                        aria-pressed={provider === AI_PROVIDERS[id]}
+                                                        className={`flex-1 px-2.5 py-1.5 rounded-md font-bold transition-all ${provider === AI_PROVIDERS[id] ? 'bg-forest-green dark:bg-accent-herb text-white dark:text-black shadow-xs' : 'text-text-secondary hover:text-text-main dark:hover:text-white'}`}
                                                     >
-                                                        Gemini (Default)
+                                                        {AI_PROVIDERS[id].name}
                                                     </button>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => handleSelectProvider('openai')}
-                                                        className={`px-2.5 py-1 rounded-md font-bold transition-all ${
-                                                            currentAI.provider === 'openai'
-                                                                ? 'bg-forest-green dark:bg-accent-herb text-white dark:text-black shadow-xs'
-                                                                : 'text-text-secondary hover:text-text-main dark:hover:text-white'
-                                                        }`}
-                                                    >
-                                                        OpenAI
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => handleSelectProvider('claude')}
-                                                        className={`px-2.5 py-1 rounded-md font-bold transition-all ${
-                                                            currentAI.provider === 'claude'
-                                                                ? 'bg-forest-green dark:bg-accent-herb text-white dark:text-black shadow-xs'
-                                                                : 'text-text-secondary hover:text-text-main dark:hover:text-white'
-                                                        }`}
-                                                    >
-                                                        Claude
-                                                    </button>
-                                                </div>
+                                                ))}
                                             </div>
+                                            <p className="text-xs text-text-secondary leading-snug">{provider.note}</p>
 
-                                            {/* Provider API Key */}
-                                            <div className="space-y-1">
-                                                <div className="flex justify-between items-center text-[10px] uppercase font-bold text-text-secondary">
-                                                    <span>
-                                                        {currentAI.provider === 'openai' ? 'OpenAI API Key' : currentAI.provider === 'claude' ? 'Claude API Key' : aiStatus?.hasPreinstalledKey ? 'Gemini API Key (optional)' : 'Gemini API Key'}
-                                                    </span>
-                                                    {(!currentAI.provider || currentAI.provider === 'gemini') && aiStatus?.hasPreinstalledKey && (
-                                                        <span className="text-forest-green dark:text-accent-herb normal-case font-medium">Works without your own key</span>
-                                                    )}
+                                            <div className="space-y-1.5">
+                                                <div className="flex justify-between items-center gap-3 text-xs">
+                                                    <label htmlFor="ai-key" className="font-bold text-text-main dark:text-white">Your {provider.name} API key</label>
+                                                    <a href={provider.keyPage} target="_blank" rel="noreferrer" className="font-semibold text-forest-green dark:text-accent-herb hover:underline">Get a key</a>
                                                 </div>
                                                 <div className="relative">
-                                                    <input 
+                                                    <input
+                                                        ref={keyInput}
+                                                        id="ai-key"
                                                         type={showKey ? "text" : "password"}
-                                                        value={
-                                                            currentAI.provider === 'openai' 
-                                                                ? (currentAI.openaiApiKey || '') 
-                                                                : currentAI.provider === 'claude' 
-                                                                    ? (currentAI.claudeApiKey || '') 
-                                                                    : (currentAI.apiKey || '')
-                                                        }
-                                                        aria-label={currentAI.provider === 'openai' ? 'OpenAI API key' : currentAI.provider === 'claude' ? 'Claude API key' : 'Gemini API key'}
+                                                        value={currentAI[provider.field] || ''}
                                                         autoComplete="off"
-                                                        onChange={(e) => {
-                                                            if (currentAI.provider === 'openai') handleUpdateOpenAIKey(e.target.value);
-                                                            else if (currentAI.provider === 'claude') handleUpdateClaudeKey(e.target.value);
-                                                            else handleUpdateAPIKey(e.target.value);
-                                                        }}
-                                                        placeholder={
-                                                            currentAI.provider === 'openai' 
-                                                                ? 'sk-proj-...' 
-                                                                : currentAI.provider === 'claude' 
-                                                                    ? 'sk-ant-api03-...' 
-                                                                    : aiStatus?.hasPreinstalledKey ? 'Leave blank to use the site\'s key' : 'Paste your Gemini key'
-                                                        }
-                                                        className="w-full px-2.5 py-1.5 pr-8 rounded-lg border border-border-thin dark:border-border-dark bg-white dark:bg-bg-dark text-xs font-mono focus:outline-none focus:ring-1 focus:ring-forest-green dark:focus:ring-accent-herb"
+                                                        onChange={(e) => handleUpdateKey(e.target.value)}
+                                                        placeholder={provider.placeholder}
+                                                        className="w-full px-2.5 py-2 pr-9 rounded-lg border border-border-thin dark:border-border-dark bg-white dark:bg-bg-dark text-xs font-mono focus:outline-none focus:ring-1 focus:ring-forest-green dark:focus:ring-accent-herb"
                                                     />
-                                                    <button 
+                                                    <button
                                                         type="button"
                                                         onClick={() => setShowKey(!showKey)}
                                                         aria-label={showKey ? 'Hide key' : 'Show key'}
                                                         className="absolute right-2 top-1/2 -translate-y-1/2 text-text-secondary hover:text-text-main dark:hover:text-white"
                                                     >
-                                                        {showKey ? <EyeOff size={13} /> : <Eye size={13} />}
+                                                        {showKey ? <EyeOff size={14} /> : <Eye size={14} />}
                                                     </button>
                                                 </div>
-                                                {aiStatus && !aiStatus.hasPreinstalledKey && !(currentAI.openaiApiKey || currentAI.claudeApiKey || currentAI.apiKey) && (
-                                                    <p className="text-[10px] text-text-secondary leading-tight">
-                                                        This site has no key of its own yet, so the AI features need yours. Links to most recipe websites work without one.
-                                                    </p>
-                                                )}
+                                                <p className="text-xs text-text-secondary leading-snug">The AI features only work with your own key. It stays on this device, isn't shared with your family or put in backups, and is sent only when you use an AI feature. Most recipe websites can be imported without one.</p>
                                             </div>
 
                                             {/* Optional Instagram Auto-Download Session, only where the server can download videos */}

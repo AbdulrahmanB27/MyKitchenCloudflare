@@ -1,12 +1,10 @@
-const MAX_SIZE = 1200;
-
 export interface PreparedImage {
     blob: Blob; // For uploading
     previewUrl: string; // For showing right away
 }
 
 // Shrinks a photo and saves it as JPEG, so uploads stay small and the server gets a type it accepts
-export const prepareImage = (file: Blob): Promise<PreparedImage> => new Promise((resolve, reject) => {
+export const prepareImage = (file: Blob, maxSize = 1200): Promise<PreparedImage> => new Promise((resolve, reject) => {
     const sourceUrl = URL.createObjectURL(file);
     const img = new Image();
     img.onerror = () => {
@@ -15,7 +13,7 @@ export const prepareImage = (file: Blob): Promise<PreparedImage> => new Promise(
     };
     img.onload = () => {
         URL.revokeObjectURL(sourceUrl);
-        const scale = Math.min(1, MAX_SIZE / Math.max(img.width, img.height));
+        const scale = Math.min(1, maxSize / Math.max(img.width, img.height));
         const canvas = document.createElement('canvas');
         canvas.width = Math.round(img.width * scale);
         canvas.height = Math.round(img.height * scale);

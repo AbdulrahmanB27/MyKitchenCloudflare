@@ -77,13 +77,22 @@ export const planWeekItems = (plans: MealPlan[], recipes: Recipe[], list: Shoppi
     return { toAdd, claimed, meals, alreadyListed };
 };
 
+const words = (text: string): string[] => (text.toLowerCase().match(/\p{L}[\p{L}\p{M}]+/gu) ?? []).map(word => word.replace(/(?<=..)(?:es|s)$/, ''));
+
 // The list after the AI tidied it. An item it left alone keeps its recipe and its planned meal, so planning the week doesn't add it twice.
+// What it dropped stays on the list, and what it came up with doesn't get on it.
 export const applyTidiedList = (list: ShoppingItem[], tidied: { text: string, isChecked?: boolean, category?: string }[]): ShoppingItem[] => {
     const left = [...list];
-    return tidied.filter(item => item.text?.trim()).map(({ text, isChecked, category }) => {
+    const known = new Set(list.flatMap(item => words(describeListItem(item))));
+    const kept = tidied.filter(item => item.text?.trim() && words(item.text).some(word => known.has(word)));
+    const forgotten = list.filter(item => {
+        const name = words(coreName(item.structured?.item || item.text));
+        return !kept.some(({ text }) => text.trim().toLowerCase() === describeListItem(item).toLowerCase() || (name.length > 0 && name.every(word => words(text).includes(word))));
+    });
+    return [...kept.map(({ text, isChecked, category }) => {
         const index = left.findIndex(item => describeListItem(item).toLowerCase() === text.trim().toLowerCase());
         if (index >= 0) return { ...left.splice(index, 1)[0], category };
         const { amount, unit, item } = parseIngredientLine(text.trim());
         return { id: uuidv4(), text: text.trim(), structured: { amount, unit, item }, isChecked: !!isChecked, category };
-    });
+    }), ...forgotten];
 };

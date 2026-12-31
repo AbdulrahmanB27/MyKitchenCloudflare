@@ -1,16 +1,14 @@
-import { askAI, GEMINI_MODELS, type Media, type Provider } from "./server/aiProviders";
-import { RECIPE_AGENT_RULES_TEXT } from "./services/recipeAgentRules";
-import { parseAmount } from "./utils/amounts";
+import { AIError, askAI, chooseAccess, type AIKeys, type Media, type Question } from "./server/aiProviders";
+import { importLink } from "./server/social/importLink";
+import { describeNoRecipe, needAccess } from "./server/social/importResult";
+import { readMedia, readText } from "./server/social/recipeReader";
+import { localResolvers } from "./server/social/resolvers/MediaResolver";
 
 interface Env {
   DB: any;
   IMAGES: any;
   ASSETS: any;
   LOGIN_LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> };
-  // Secrets, all optional. Set with "npx wrangler secret put NAME" or in Cloudflare's dashboard, never in the code.
-  GEMINI_API_KEY?: string; // For the AI features. Without it, people need their own key.
-  OPENAI_API_KEY?: string; // For people who pick OpenAI in Settings
-  SUPADATA_API_KEY?: string; // Reads more Instagram and TikTok posts
   [key: string]: any; 
 }
 
@@ -24,7 +22,7 @@ interface ExecutionContext {
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
-  "Access-Control-Allow-Headers": "Origin, X-Requested-With, Content-Type, Accept, Authorization, x-ai-provider, x-gemini-api-key, x-openai-api-key, x-claude-api-key",
+  "Access-Control-Allow-Headers": "Origin, X-Requested-With, Content-Type, Accept, Authorization, x-ai-provider, x-gemini-api-key, x-openai-api-key, x-claude-api-key, x-instagram-cookie",
 };
 
 function jsonResponse(data: any, status = 200) {
@@ -1198,155 +1196,127 @@ async function handlePage(request: Request, env: Env): Promise<Response> {
     return env.ASSETS.fetch(request);
 }
 
-// 11. AI: importing recipes, reading fridge photos, tidying the shopping list and answering questions
+// 11. AI: importing recipes, reading fridge photos, tidying the shopping list and suggesting meals.
+// People bring their own key, which comes with each request. It's passed on to the service they picked, and never saved or logged.
+// The site has no key of its own, on purpose: don't read one from "env" or "process.env" here.
 
-const NO_AI_KEY = "AI isn't switched on for this site yet. Add your own Gemini key in Settings, under AI Assistant, to use it now.";
+const readKeys = (request: Request): AIKeys => {
+    const header = (name: string) => request.headers.get(name)?.trim() || undefined;
+    const picked = header('x-ai-provider');
+    return {
+        picked: picked === 'openai' || picked === 'claude' ? picked : 'gemini',
+        gemini: header('x-gemini-api-key'), openai: header('x-openai-api-key'), claude: header('x-claude-api-key')
+    };
+};
 
 const isMedia = (data: unknown, mimeType: unknown): boolean => isText(data, Infinity) && isText(mimeType) && /^(image|video|audio)\//.test(mimeType as string);
 
-// Turns the answer for an uploaded clip or pasted text into what the app expects
-function toImportedRecipe(answer: any) {
-    const missingDetails = (Array.isArray(answer.missingDetails) ? answer.missingDetails : [answer.missingDetails]).filter((detail: unknown) => isText(detail, 1000));
-    const found = answer.recipe;
-    if (!answer.hasRecipe || !found) {
-        return {
-            hasRecipe: false, recipe: null, confidence: "none", missingDetails,
-            evidenceSummary: answer.evidenceSummary || "",
-            rejectionReason: answer.rejectionReason || "No cooking recipe was found in this file."
-        };
-    }
-    const now = Date.now();
-    return {
-        hasRecipe: true,
-        confidence: answer.confidence || "medium",
-        evidenceSummary: answer.evidenceSummary || "",
-        missingDetails,
-        recipe: {
-            name: found.name || "Imported recipe",
-            description: found.description || "",
-            prepTime: Number(found.prepTime) || 0,
-            cookTime: Number(found.cookTime) || 0,
-            servings: Number(found.servings) || 4,
-            yieldUnit: found.yieldUnit || "servings",
-            category: found.categories?.[0] || found.category || "Entrees",
-            tags: found.tags || ["Imported"],
-            ingredients: (found.ingredients || []).map((ing: any, i: number) => ({
-                id: `ing-${now}-${i}`,
-                amount: parseAmount(ing.amount ?? ing.quantity),
-                unit: /^(unit|none|n\/a|null)$/i.test(ing.unit || '') ? '' : String(ing.unit || '').trim(),
-                item: String(ing.item || ing.name || ing.original || ing).trim(),
-                original: ing.original
-            })),
-            instructions: (found.instructions || []).map((step: any, i: number) => ({ id: `ins-${now}-${i}`, step: i + 1, text: String(step.text || step) })),
-            cookware: found.cookware || [],
-            storageNotes: found.storageNotes || ""
-        }
-    };
+const describeAIError = (e: any) => {
+    if (e instanceof AIError) return { error: e.message, code: e.code };
+    console.error("AI request failed:", e?.stack || e);
+    return { error: "Something went wrong with this import. Try again.", code: "other" };
+};
+
+// Watching a video can take a minute or more, and phones give up on an answer that stays silent for that long.
+// So this answers at once, sends a space every few seconds, which JSON allows, and the result when it's there.
+function answerSlowly(work: Promise<object>): Response {
+    const encoder = new TextEncoder();
+    let timer: ReturnType<typeof setInterval>;
+    const body = new ReadableStream({
+        async start(controller) {
+            timer = setInterval(() => controller.enqueue(encoder.encode(' ')), 8000);
+            const result = await work.catch(describeAIError);
+            clearInterval(timer);
+            try {
+                controller.enqueue(encoder.encode(JSON.stringify(result)));
+                controller.close();
+            } catch { /* The person closed the app */ }
+        },
+        cancel() { clearInterval(timer); }
+    });
+    return new Response(body, { headers: { 'Content-Type': 'application/json', ...corsHeaders } });
 }
+
+const strings = { type: 'array', items: { type: 'string' } };
+const object = (properties: Record<string, object>) => ({ type: 'object', additionalProperties: false, required: Object.keys(properties), properties });
+
+const FRIDGE: Omit<Question, 'prompt'> = {
+    system: "You name the food in kitchen photos for a recipe app. Name only what you can clearly see or read on a label. Leave out what you're unsure of.",
+    schema: object({ detectedIngredients: strings })
+};
+const SHOPPING: Omit<Question, 'prompt'> = {
+    system: "You tidy grocery shopping lists. Join lines for the same product and add up their amounts. Keep different products apart, like egg yolks and whole eggs, or chicken breasts and thighs. Never add, drop or swap a product, and keep the language of the list.",
+    schema: object({ items: { type: 'array', items: object({ text: { type: 'string' }, isChecked: { type: 'boolean' }, category: { type: 'string', description: "The part of the store" } }) } })
+};
+const MEALS: Omit<Question, 'prompt'> = {
+    system: "You suggest dinners for a home cook, from what's in the kitchen. Under missingIngredients, list everything else the dish needs.",
+    schema: object({ suggestions: { type: 'array', items: object({
+        title: { type: 'string' }, description: { type: 'string', description: "One sentence" }, estimatedMinutes: { type: 'integer' },
+        ingredientsUsed: strings, missingIngredients: strings, matchPercentage: { type: 'integer', description: "How much of what it needs is there, 0 to 100" }
+    }) } })
+};
 
 async function handleAI(request: Request, env: Env): Promise<Response> {
     const path = new URL(request.url).pathname;
 
-    if (path === '/api/ai/status') {
-        return jsonResponse({
-            status: "ok",
-            hasPreinstalledKey: Boolean(env.GEMINI_API_KEY),
-            recommendedProvider: "gemini",
-            supportedProviders: ["gemini", "openai", "claude"],
-            defaultModel: GEMINI_MODELS[0]
-        });
-    }
+    if (path === '/api/ai/status') return jsonResponse({ status: "ok", canDownloadVideos: localResolvers.length > 0 });
     if (request.method !== "POST") return errorResponse("Method Not Allowed", 405);
 
-    // The person's own key for the service they picked in Settings, or else the site's
-    const picked = request.headers.get('x-ai-provider');
-    const ownKeys = { gemini: request.headers.get('x-gemini-api-key'), openai: request.headers.get('x-openai-api-key'), claude: request.headers.get('x-claude-api-key') };
-    const provider: Provider = picked === 'openai' && (ownKeys.openai || env.OPENAI_API_KEY) ? 'openai' : picked === 'claude' && ownKeys.claude ? 'claude' : 'gemini';
-    const apiKey = ownKeys[provider] || (provider === 'gemini' ? env.GEMINI_API_KEY : provider === 'openai' ? env.OPENAI_API_KEY : '');
-
+    const keys = readKeys(request);
     const body = await readJson(request);
-    // Links have their own import, which can read most recipe websites without a key
-    if (path === '/api/ai/video-recipe' && body.url && !body.mediaBase64) return await importLink(request, env, body.url);
+    const isLink = path === '/api/import/social' || (path === '/api/ai/video-recipe' && body.url && !body.mediaBase64);
 
-    if (!apiKey) return errorResponse(NO_AI_KEY, 503);
-    if (!ownKeys[provider] && await tooManyTries(request, env, 'ai')) return tooManyTriesResponse();
-    const ask = (system: string, prompt: string, media?: Media) => askAI(provider, apiKey, system, prompt, media);
+    if (isLink) {
+        if (!isText(body.url, 2000)) return errorResponse("Add a link to the recipe", 400);
+        // Links to recipe websites work without a key, so they need a limit
+        if (!chooseAccess(keys) && await tooManyTries(request, env, 'ai')) return tooManyTriesResponse();
+        const instagramCookie = localResolvers.length > 0 ? request.headers.get('x-instagram-cookie') || undefined : undefined;
+        return answerSlowly(importLink(body.url, { env, keys, instagramCookie }));
+    }
 
     try {
         // A clip, a photo or pasted text
         if (path === '/api/ai/video-recipe') {
-            const { mediaBase64, mimeType, textContent } = body;
-            const media = isMedia(mediaBase64, mimeType) ? { mimeType, data: mediaBase64 } : undefined;
-            if (!media && !isText(textContent, 100000)) return errorResponse("Add a clip, a photo or the recipe's text", 400);
-            const prompt = `Extract the complete recipe from this ${media ? media.mimeType.split('/')[0] : 'text'}. Keep the language it is in.
-${isText(textContent, 100000) ? `Caption or transcript:\n${textContent}` : ''}
-Return JSON: { "hasRecipe": boolean, "rejectionReason": string, "confidence": "high" | "medium" | "low" | "none", "evidenceSummary": string, "missingDetails": string[],
-"recipe": { "name": string, "description": string, "prepTime": integer minutes, "cookTime": integer minutes, "servings": integer, "yieldUnit": string, "categories": string[], "tags": string[],
-"ingredients": [{ "amount": number, "unit": string, "item": string, "original": string }], "instructions": [{ "step": integer, "text": string }], "cookware": string[], "storageNotes": string } }`;
-            return jsonResponse(toImportedRecipe(await ask(RECIPE_AGENT_RULES_TEXT, prompt, media)));
+            const media: Media | undefined = isMedia(body.mediaBase64, body.mimeType) ? { mimeType: body.mimeType, data: body.mediaBase64 } : undefined;
+            const text = isText(body.textContent, 60000) ? body.textContent : undefined;
+            if (!media && !text) return errorResponse("Add a clip, a photo or the recipe's text", 400);
+            const isPhoto = media?.mimeType.startsWith('image/');
+            const access = needAccess(keys, media && !isPhoto ? 'video' : 'text');
+            return answerSlowly((async () => {
+                const reading = media
+                    ? await readMedia(access, { kind: isPhoto ? 'photo' : 'video', text }, { media: [media] })
+                    : await readText(access, { kind: 'text that someone pasted', text });
+                return { hasRecipe: Boolean(reading.recipe), ...reading, ...(reading.recipe ? {} : { rejectionReason: describeNoRecipe(reading) }) };
+            })());
         }
 
+        const ask = (question: Omit<Question, 'prompt'>, prompt: string, media?: Media) => askAI(needAccess(keys), { ...question, prompt, media: media && [media] });
+
         if (path === '/api/ai/scan-fridge') {
-            const { imageBase64 } = body;
             const mimeType = body.mimeType || 'image/jpeg';
-            if (!isMedia(imageBase64, mimeType)) return errorResponse("Missing image", 400);
-            const prompt = `Identify all visible food items, produce, proteins, dairy, condiments, and pantry ingredients in this photo. Return JSON: { "detectedIngredients": string[], "suggestions": string[] }`;
-            const answer = await ask("You identify ingredients from kitchen photos.", prompt, { mimeType, data: imageBase64 });
-            return jsonResponse({ detectedIngredients: answer.detectedIngredients || [], suggestions: answer.suggestions || [] });
+            if (!isMedia(body.imageBase64, mimeType)) return errorResponse("Missing image", 400);
+            const answer = await ask(FRIDGE, "List the food in this photo.", { mimeType, data: body.imageBase64 });
+            return jsonResponse({ detectedIngredients: answer.detectedIngredients || [] });
         }
 
         if (path === '/api/ai/normalize-ingredients') {
             const items = Array.isArray(body.items) ? body.items : [];
-            if (items.length === 0) return jsonResponse({ normalizedItems: [], mergedCount: 0 });
-            const prompt = `Clean and standardize this grocery shopping list. Combine items that are identical or overlapping. Do NOT merge distinct items (e.g. egg yolks vs whole eggs, chicken breasts vs chicken thighs).
-Items: ${JSON.stringify(items.map((item: any) => ({ text: item.text, isChecked: item.isChecked })))}
-Return JSON: { "items": [{ "text": string, "isChecked": boolean, "category": string }], "mergedCount": number }`;
-            const answer = await ask("You are a grocery shopping list normalizer.", prompt);
-            return jsonResponse({ normalizedItems: answer.items || items, mergedCount: answer.mergedCount || 0 });
+            if (items.length === 0) return jsonResponse({ normalizedItems: [] });
+            const answer = await ask(SHOPPING, `Tidy this list:\n${JSON.stringify(items.map((item: any) => ({ text: item.text, isChecked: item.isChecked })))}`);
+            return jsonResponse({ normalizedItems: answer.items || items });
         }
 
         if (path === '/api/ai/suggest-meals') {
-            const { availableIngredients, existingRecipeNames } = body;
-            const prompt = `A user asks: "What can I realistically cook tonight?"
-Available ingredients: ${(availableIngredients || []).join(", ") || "Standard pantry staples"}
-Saved recipes: ${(existingRecipeNames || []).join(", ") || "None"}
-Generate 3-4 realistic dinner suggestions prioritizing the available ingredients.
-Return JSON: { "suggestions": [{ "title": string, "description": string, "estimatedMinutes": number, "ingredientsUsed": string[], "missingIngredients": string[], "matchPercentage": number }] }`;
-            const answer = await ask("You are a creative home chef.", prompt);
+            const list = (names: unknown) => Array.isArray(names) ? names.slice(0, 200).join(", ") : "";
+            const answer = await ask(MEALS, `In the kitchen: ${list(body.availableIngredients)}\nRecipes they already have, so suggest others: ${list(body.existingRecipeNames) || "none"}\nSuggest 3 or 4 dinners that use mostly what's there.`);
             return jsonResponse({ suggestions: answer.suggestions || [] });
         }
-
-        if (path === '/api/ai/chef-chat') {
-            const prompt = `Recipe Context: ${JSON.stringify(body.context || {})}. User Question: ${body.prompt}. Reply in 2-3 concise sentences. Return JSON: { "reply": string }`;
-            const answer = await ask("You are a culinary assistant.", prompt);
-            return jsonResponse({ reply: typeof answer === 'string' ? answer : answer.reply || answer.text || JSON.stringify(answer) });
-        }
     } catch (e: any) {
-        console.error("AI request failed:", path, e?.message || e);
-        return errorResponse(e?.message || "The AI couldn't do that. Try again.", 502);
+        const problem = describeAIError(e);
+        return jsonResponse(problem, problem.code === 'no_key' ? 400 : 502);
     }
 
     return errorResponse("AI endpoint not found", 404);
-}
-
-// A recipe from a YouTube, Instagram, TikTok or recipe website link
-async function importLink(request: Request, env: Env, link: unknown): Promise<Response> {
-    if (!isText(link, 2000)) return errorResponse("Missing 'url' parameter in request body", 400);
-    const ownKey = request.headers.get('x-gemini-api-key');
-    const apiKey = ownKey || env.GEMINI_API_KEY;
-    if (!ownKey && await tooManyTries(request, env, 'ai')) return tooManyTriesResponse();
-
-    try {
-        const { socialImportService } = await import("./server/social/SocialImportService");
-        const provider = socialImportService.getProvider(link);
-        if (!provider) return errorResponse("That link isn't a web address the app can read.", 400);
-        // Most recipe websites come with the recipe as data, so they work without a key
-        if (!apiKey && provider.platform !== 'web') return errorResponse(NO_AI_KEY, 503);
-        return jsonResponse(await socialImportService.importSocialUrl(link, { env, apiKey }));
-    } catch (e: any) {
-        console.error("Link import failed:", e?.message || e);
-        return errorResponse(e?.message || "Failed to import this recipe", 502);
-    }
 }
 
 // --- Main Router ---
@@ -1374,10 +1344,7 @@ export default {
             }
 
             // AI Routes
-            if (url.pathname === '/api/import/social') {
-                return request.method === 'POST' ? await importLink(request, env, (await readJson(request)).url) : errorResponse("Method not allowed", 405);
-            }
-            if (url.pathname.startsWith('/api/ai')) return await handleAI(request, env);
+            if (url.pathname === '/api/import/social' || url.pathname.startsWith('/api/ai')) return await handleAI(request, env);
 
             // New Routes
             if (url.pathname.startsWith('/api/auth')) return await handleAuth(request, env, ctx);

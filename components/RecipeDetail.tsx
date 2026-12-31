@@ -7,7 +7,7 @@ import CookMode from './CookMode';
 import { Play, Square, RotateCcw, Lightbulb, Bell, Clock, CookingPot, AlertCircle, ExternalLink, User, Share, Users, Check, X, Link as LinkIcon, FileText, Heart, UtensilsCrossed, Archive, ArchiveRestore, ArrowLeft, CirclePlay, Minus, Pencil, Plus, Refrigerator, Share2, ShoppingCart, Star, Utensils, Languages, Loader2, Globe } from 'lucide-react';
 import Checkbox from './Checkbox';
 import Dialog from './Dialog';
-import { formatFraction } from '../utils/format';
+import { describeTimes, formatFraction, formatTime } from '../utils/format';
 import { toListItem } from '../utils/shopping';
 import { removeTimer, startTimer, useTimers } from '../services/timers';
 import { formatMinutes, formatTimer, getShownSeconds, isDone } from '../utils/timers';
@@ -262,7 +262,7 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
   const getRecipeText = () => {
     let shareText = `${displayedTitle}\n${displayedDescription || ''}\n\n`;
     
-    shareText += `Prep: ${recipe.prepTime}m | Cook: ${recipe.cookTime}m | Servings: ${recipe.servings}\n\n`;
+    if (describeTimes(recipe)) shareText += `${describeTimes(recipe)}\n\n`;
     
     shareText += `INGREDIENTS\n`;
     
@@ -476,12 +476,6 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
       const id = `${recipe.id}:${stepId}`;
       if (timers.some(t => t.id === id && t.startedAt !== null)) removeTimer(id);
       else startTimer({ id, recipeId: recipe.id, title: recipe.name, label, countsDown: true, duration: minutes * 60 });
-  };
-
-  const formatRange = (min?: number, max?: number) => {
-      if (!min && min !== 0) return '0m';
-      if (max && max > min) return `${min}-${max}m`;
-      return `${min}m`;
   };
 
   // Calculate Average Rating (Scale 1-10)
@@ -763,14 +757,14 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
                     {/* Stats */}
                     <div className="flex flex-wrap gap-3 w-full md:w-auto">
                         <div className="flex min-w-[90px] flex-1 md:flex-none flex-col gap-1 rounded-xl border border-forest-green/20 dark:border-white/10 bg-white dark:bg-card-dark p-3 items-center text-center shadow-sm">
-                            <p className="text-text-main dark:text-white text-xl font-bold leading-tight">{formatRange(recipe.prepTime, recipe.prepTimeMax)}</p>
+                            <p className="text-text-main dark:text-white text-xl font-bold leading-tight">{formatTime(recipe.prepTime, recipe.prepTimeMax)}</p>
                             <div className="flex items-center gap-1 text-forest-green dark:text-accent-herb">
                                 <Clock size={16} />
                                 <p className="text-xs font-medium uppercase tracking-wide">Prep</p>
                             </div>
                         </div>
                         <div className="flex min-w-[90px] flex-1 md:flex-none flex-col gap-1 rounded-xl border border-forest-green/20 dark:border-white/10 bg-white dark:bg-card-dark p-3 items-center text-center shadow-sm">
-                            <p className="text-text-main dark:text-white text-xl font-bold leading-tight">{formatRange(recipe.cookTime, recipe.cookTimeMax)}</p>
+                            <p className="text-text-main dark:text-white text-xl font-bold leading-tight">{formatTime(recipe.cookTime, recipe.cookTimeMax)}</p>
                             <div className="flex items-center gap-1 text-forest-green dark:text-accent-herb">
                                 <CookingPot size={16} />
                                 <p className="text-xs font-medium uppercase tracking-wide">Cook</p>

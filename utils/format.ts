@@ -108,3 +108,13 @@ export const normalizeIngredient = (input: string): string => {
 
   return name;
 };
+
+// "5m", "5-10m", or a dash when the recipe doesn't say
+export const formatTime = (min?: number, max?: number): string => {
+  if (min === undefined || min === null) return '–';
+  return max && max > min ? `${min}-${max}m` : `${min}m`;
+};
+
+// "Prep: 5m | Servings: 4", with only what the recipe says
+export const describeTimes = ({ prepTime, cookTime, servings }: { prepTime?: number, cookTime?: number, servings?: number }): string =>
+  [prepTime ? `Prep: ${prepTime}m` : '', cookTime ? `Cook: ${cookTime}m` : '', servings ? `Servings: ${servings}` : ''].filter(Boolean).join(' | ');

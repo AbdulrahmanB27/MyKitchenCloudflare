@@ -1,12 +1,9 @@
 #!/usr/bin/env python3
 """
-Open-Source Social & Web Recipe Resolver (pick-a-recipe + sous-clip architecture)
-Uses yt-dlp, curl_cffi (Chrome TLS impersonation with IPv4-first CurlOpt.IPRESOLVE=1),
-TikWM / Embed APIs, and FFmpeg to reliably retrieve:
-1. Full post caption, author metadata, subtitles/transcripts, and comments (Instagram, TikTok, YouTube, Web)
-2. Direct video/audio streams & compact MP4 / keyframe extraction via yt-dlp + TikWM + FFmpeg
-3. Original recipe website discovery (explicit links + creator blog search) & Schema.org JSON-LD parsing
-4. SSRF protection (url_safety.py pattern) and strict temporary-file cleanup
+Reads a public Instagram, TikTok or YouTube post on a computer (not on Cloudflare):
+1. The caption, the author and the subtitles, with yt-dlp, curl_cffi and each site's embed pages
+2. The video itself, made smaller with FFmpeg so that the AI can watch it
+Only public addresses are fetched, and temporary files are always removed.
 """
 
 import argparse
@@ -50,16 +47,6 @@ except ImportError:
     import urllib.request
     HAS_CFFI = False
     CFFI_CURL_OPTS = {}
-
-SOCIAL_DOMAINS = {
-    "instagram.com", "www.instagram.com", "instagr.am",
-    "tiktok.com", "www.tiktok.com", "vm.tiktok.com", "vt.tiktok.com", "m.tiktok.com",
-    "youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be",
-    "facebook.com", "www.facebook.com", "fb.watch",
-    "twitter.com", "x.com", "threads.net", "pinterest.com", "pin.it",
-    "reddit.com", "snapchat.com", "dub.sh", "linktr.ee", "stan.store"
-}
-
 
 def is_safe_public_url(url: str) -> bool:
     """
@@ -173,243 +160,6 @@ def has_substantive_recipe_text(text: str) -> bool:
     return len(unit_matches) >= 2 or (len(unit_matches) >= 1 and keyword_matches >= 2)
 
 
-def extract_urls_from_text(text: str) -> List[str]:
-    if not text:
-        return []
-    raw_urls = re.findall(r"https?://[^\s<>\"'()]+", text, re.I)
-    cleaned: List[str] = []
-    for u in raw_urls:
-        u_clean = u.rstrip(".,;!?)]}")
-        try:
-            parsed = urllib.parse.urlparse(u_clean)
-            host = (parsed.hostname or "").lower()
-            if host and not any(host == d or host.endswith("." + d) for d in SOCIAL_DOMAINS):
-                if is_safe_public_url(u_clean) and u_clean not in cleaned:
-                    cleaned.append(u_clean)
-        except Exception:
-            pass
-    return cleaned
-
-
-def flatten_json_ld_items(data: Any) -> List[Dict[str, Any]]:
-    items: List[Dict[str, Any]] = []
-    if isinstance(data, list):
-        for elem in data:
-            items.extend(flatten_json_ld_items(elem))
-    elif isinstance(data, dict):
-        items.append(data)
-        if "@graph" in data and isinstance(data["@graph"], list):
-            items.extend(flatten_json_ld_items(data["@graph"]))
-    return items
-
-
-def is_recipe_type(item_type: Any) -> bool:
-    if isinstance(item_type, str):
-        return item_type.lower() == "recipe" or item_type.lower().endswith("/recipe")
-    if isinstance(item_type, list):
-        return any(is_recipe_type(t) for t in item_type)
-    return False
-
-
-def parse_instructions(raw_inst: Any) -> List[Dict[str, Any]]:
-    steps: List[Dict[str, Any]] = []
-    if isinstance(raw_inst, str):
-        for line in raw_inst.splitlines():
-            clean = html.unescape(re.sub(r"<[^>]+>", "", line)).strip()
-            if clean:
-                steps.append({"step": len(steps) + 1, "text": clean})
-    elif isinstance(raw_inst, list):
-        for item in raw_inst:
-            if isinstance(item, str):
-                clean = html.unescape(re.sub(r"<[^>]+>", "", item)).strip()
-                if clean:
-                    steps.append({"step": len(steps) + 1, "text": clean})
-            elif isinstance(item, dict):
-                itype = str(item.get("@type", "")).lower()
-                if "howtosection" in itype and isinstance(item.get("itemListElement"), list):
-                    for sub in item["itemListElement"]:
-                        if isinstance(sub, dict):
-                            txt = html.unescape(re.sub(r"<[^>]+>", "", str(sub.get("text") or sub.get("name") or ""))).strip()
-                            if txt:
-                                steps.append({"step": len(steps) + 1, "text": txt})
-                else:
-                    txt = html.unescape(re.sub(r"<[^>]+>", "", str(item.get("text") or item.get("name") or ""))).strip()
-                    if txt:
-                        steps.append({"step": len(steps) + 1, "text": txt})
-    return steps
-
-
-def fetch_web_recipe(url: str) -> Optional[Dict[str, Any]]:
-    """
-    Adapted from pick-a-recipe's web_recipe_fetcher.py.
-    Fetches a recipe webpage using Chrome TLS impersonation, extracts Schema.org/Recipe JSON-LD
-    or clean fallback article text.
-    """
-    page_html = http_get(url, timeout=8, impersonate="chrome")
-    if not page_html:
-        return None
-
-    blocks = re.findall(
-        r"<script\b[^>]*type=[\"']application/ld\+json[\"'][^>]*>([\s\S]*?)</script>",
-        page_html,
-        re.I,
-    )
-    for block in blocks:
-        try:
-            parsed = json.loads(block.strip())
-            for item in flatten_json_ld_items(parsed):
-                if is_recipe_type(item.get("@type")):
-                    raw_ings = item.get("recipeIngredient") or item.get("ingredients") or []
-                    if isinstance(raw_ings, str):
-                        raw_ings = [raw_ings]
-                    ingredients = [
-                        html.unescape(re.sub(r"<[^>]+>", "", str(i))).strip()
-                        for i in raw_ings
-                        if str(i).strip()
-                    ]
-                    instructions = parse_instructions(item.get("recipeInstructions") or [])
-
-                    if ingredients or instructions:
-                        img = None
-                        raw_img = item.get("image")
-                        if isinstance(raw_img, str):
-                            img = raw_img
-                        elif isinstance(raw_img, list) and raw_img:
-                            first = raw_img[0]
-                            img = first if isinstance(first, str) else (first.get("url") if isinstance(first, dict) else None)
-                        elif isinstance(raw_img, dict):
-                            img = raw_img.get("url")
-
-                        author_name = None
-                        raw_author = item.get("author")
-                        if isinstance(raw_author, dict):
-                            author_name = raw_author.get("name")
-                        elif isinstance(raw_author, list) and raw_author and isinstance(raw_author[0], dict):
-                            author_name = raw_author[0].get("name")
-                        elif isinstance(raw_author, str):
-                            author_name = raw_author
-
-                        return {
-                            "url": url,
-                            "name": html.unescape(str(item.get("name") or "Web Recipe")).strip(),
-                            "description": html.unescape(str(item.get("description") or "")).strip(),
-                            "author": author_name,
-                            "prepTime": item.get("prepTime"),
-                            "cookTime": item.get("cookTime"),
-                            "totalTime": item.get("totalTime"),
-                            "recipeYield": item.get("recipeYield"),
-                            "ingredients": ingredients,
-                            "instructions": instructions,
-                            "image": img,
-                            "isSchemaOrg": True,
-                        }
-        except Exception:
-            continue
-
-    title_m = re.search(r"<meta[^>]+property=[\"']og:title[\"'][^>]+content=[\"']([^\"']+)[\"']", page_html, re.I)
-    if not title_m:
-        title_m = re.search(r"<title[^>]*>([^<]+)</title>", page_html, re.I)
-    img_m = re.search(r"<meta[^>]+property=[\"']og:image[\"'][^>]+content=[\"']([^\"']+)[\"']", page_html, re.I)
-
-    cleaned_body = re.sub(r"<(script|style|noscript|svg|footer|nav|header)[^>]*>[\s\S]*?</\1>", " ", page_html, flags=re.I)
-    cleaned_body = html.unescape(re.sub(r"<[^>]+>", "\n", cleaned_body))
-    lines = [ln.strip() for ln in cleaned_body.splitlines() if len(ln.strip()) > 3]
-    text_content = "\n".join(lines)[:12000]
-
-    if len(text_content) > 200:
-        return {
-            "url": url,
-            "name": html.unescape(title_m.group(1)).strip() if title_m else "Web Recipe",
-            "description": text_content,
-            "ingredients": [],
-            "instructions": [],
-            "image": img_m.group(1) if img_m else None,
-            "pageText": text_content,
-            "isSchemaOrg": False,
-        }
-    return None
-
-
-def discover_creator_recipe_website(creator: str, caption: str) -> Optional[Dict[str, Any]]:
-    """
-    1. Check explicit URLs in caption.
-    2. Check plain-text domain mentions in caption.
-    3. Search creator + dish keywords on DuckDuckGo HTML and verify Schema.org/Recipe on creator's domain.
-    """
-    for url in extract_urls_from_text(caption):
-        data = fetch_web_recipe(url)
-        if data and (data.get("ingredients") or data.get("pageText")):
-            return data
-
-    domain_matches = re.findall(r"\b([a-zA-Z0-9-]{4,}\.(?:com|net|org|co\.uk|de|fr|it|es|ca|au))(?:/[^\s\"'<>)]*)?", caption)
-    for dom in domain_matches[:2]:
-        candidate = "https://" + dom
-        parsed_host = urllib.parse.urlparse(candidate).hostname or ""
-        if parsed_host.lower() not in SOCIAL_DOMAINS and "/" in dom:
-            data = fetch_web_recipe(candidate)
-            if data and data.get("ingredients"):
-                return data
-
-    clean_cap = re.sub(r"#\w+", " ", caption or "")
-    clean_cap = re.sub(r"@\w+", " ", clean_cap)
-    clean_cap = re.sub(r"[^\w\s-]", " ", clean_cap)
-    stop_words = {
-        "here", "faster", "make", "viral", "recipe", "link", "bio", "comment",
-        "below", "follow", "more", "easy", "best", "with", "this", "that",
-        "from", "your", "have", "will", "just", "like", "love", "good", "view", "comments"
-    }
-    words = [w for w in clean_cap.split() if len(w) > 2 and w.lower() not in stop_words][:8]
-    if not words and not creator:
-        return None
-
-    creator_clean = re.sub(r"[^a-zA-Z0-9]", "", (creator or "").lower())
-    query_parts = []
-    if creator:
-        query_parts.append(creator)
-    if words:
-        query_parts.append(" ".join(words))
-    query_parts.append("recipe")
-    query = " ".join(query_parts)
-
-    ddg_url = "https://html.duckduckgo.com/html/?q=" + urllib.parse.quote(query)
-    ddg_html = http_get(ddg_url, timeout=6, impersonate="chrome")
-    if not ddg_html:
-        return None
-
-    raw_links = re.findall(r"uddg=([^&\"<>]+)", ddg_html)
-    candidates: List[str] = []
-    for rl in raw_links:
-        dec = urllib.parse.unquote(rl)
-        try:
-            phost = (urllib.parse.urlparse(dec).hostname or "").lower()
-            if phost and not any(phost == d or phost.endswith("." + d) for d in SOCIAL_DOMAINS):
-                if dec not in candidates:
-                    candidates.append(dec)
-        except Exception:
-            pass
-
-    def domain_matches_creator(candidate_url: str, c_clean: str) -> bool:
-        if not c_clean or len(c_clean) < 4:
-            return False
-        host = (urllib.parse.urlparse(candidate_url).hostname or "").lower()
-        host = re.sub(r"^www\.", "", host)
-        stem = host.split(".")[0].replace("-", "")
-        if len(stem) < 4:
-            return False
-        return stem in c_clean or c_clean in stem
-
-    if creator_clean and len(creator_clean) >= 4:
-        candidates.sort(key=lambda u: 0 if domain_matches_creator(u, creator_clean) else 1)
-
-    for cand in candidates[:3]:
-        if domain_matches_creator(cand, creator_clean):
-            recipe_data = fetch_web_recipe(cand)
-            if recipe_data and recipe_data.get("isSchemaOrg") and len(recipe_data.get("ingredients", [])) >= 3:
-                return recipe_data
-
-    return None
-
-
 def extract_keyframes_ffmpeg(video_path: str, max_frames: int = 4) -> List[str]:
     """
     Adapted from pick-a-recipe's frame_selector.py.
@@ -461,7 +211,7 @@ def compress_video_bytes_for_gemini(raw_bytes: bytes) -> Dict[str, Any]:
         subprocess.run(
             [
                 "ffmpeg", "-y", "-i", in_p,
-                "-t", "90",
+                "-t", "240",
                 "-vf", "scale=-2:480",
                 "-r", "12",
                 "-c:v", "libx264", "-preset", "ultrafast", "-crf", "31",
@@ -769,22 +519,6 @@ def resolve(url: str, platform: str, cookie: Optional[str] = None, download_medi
     if not is_safe_public_url(url):
         return {"error": "UNSAFE_OR_INVALID_URL", "platform": platform}
 
-    if platform == "web":
-        web_data = fetch_web_recipe(url)
-        if web_data:
-            return {
-                "platform": "web",
-                "sourceId": url,
-                "title": web_data.get("name") or "Web Recipe",
-                "creator": web_data.get("author"),
-                "caption": web_data.get("description") or "",
-                "thumbnailUrl": web_data.get("image"),
-                "recipeWebsiteUrl": url,
-                "recipeWebsiteData": web_data,
-                "resolverUsed": "python_web_fetcher",
-            }
-        return {"error": "WEB_FETCH_FAILED", "platform": "web"}
-
     res: Dict[str, Any] = {}
 
     if platform == "instagram":
@@ -806,11 +540,6 @@ def resolve(url: str, platform: str, cookie: Optional[str] = None, download_medi
             for k, v in ytdlp_res.items():
                 if v and not res.get(k):
                     res[k] = v
-
-        if not res.get("videoBase64") and res.get("thumbnailUrl"):
-            img_bytes = http_get_bytes(res["thumbnailUrl"], timeout=6, max_bytes=5 * 1024 * 1024)
-            if img_bytes:
-                res["coverImageBase64"] = base64.b64encode(img_bytes).decode("ascii")
 
     elif platform == "tiktok":
         # 1. Try fast TikWM API first (resolves caption, creator, cover, and MP4 stream in ~2s even when TikTok blocks datacenter IPs)
@@ -844,26 +573,6 @@ def resolve(url: str, platform: str, cookie: Optional[str] = None, download_medi
         # YouTube: run yt-dlp with Node JS runtime + subtitle extraction + compact MP4 compression
         res = resolve_with_ytdlp(url, platform, cookie, download_media)
 
-    # Discover Original Recipe Website (ReciMe + pick-a-recipe web_recipe_fetcher strategy)
-    caption = res.get("caption") or ""
-    creator = res.get("creator") or ""
-    if not has_substantive_recipe_text(caption):
-        explicit_urls = extract_urls_from_text(caption)
-        if explicit_urls:
-            for u in explicit_urls[:2]:
-                wdata = fetch_web_recipe(u)
-                if wdata and (wdata.get("ingredients") or wdata.get("pageText")):
-                    res["recipeWebsiteUrl"] = wdata.get("url")
-                    res["recipeWebsiteData"] = wdata
-                    break
-        elif not res.get("videoBase64"):
-            web_recipe = discover_creator_recipe_website(creator, caption)
-            if web_recipe:
-                res["recipeWebsiteUrl"] = web_recipe.get("url")
-                res["recipeWebsiteData"] = web_recipe
-                if web_recipe.get("image") and not res.get("thumbnailUrl"):
-                    res["thumbnailUrl"] = web_recipe["image"]
-
     res["platform"] = platform
     res["sourceId"] = res.get("sourceId") or url
     res["resolverUsed"] = "python_open_source_resolver"
@@ -872,8 +581,8 @@ def resolve(url: str, platform: str, cookie: Optional[str] = None, download_medi
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Open-source recipe media & metadata resolver")
-    parser.add_argument("url", help="Target social or web recipe URL")
-    parser.add_argument("platform", choices=["instagram", "tiktok", "youtube", "web"], help="Platform type")
+    parser.add_argument("url", help="Target social post URL")
+    parser.add_argument("platform", choices=["instagram", "tiktok", "youtube"], help="Platform type")
     parser.add_argument("--cookie", default=None, help="Optional session cookie")
     parser.add_argument("--no-download", action="store_true", help="Skip downloading video bytes")
     args = parser.parse_args()

@@ -1,8 +1,8 @@
 /**
- * Web Recipe Recovery Service
- * Inspired by pick-a-recipe web_recipe_fetcher.py and commercial recipe apps (ReciMe).
- * Discovers external recipe URLs in captions/descriptions and extracts Schema.org JSON-LD recipes.
+ * Reads recipe websites: the recipe data most of them carry for search engines (Schema.org), and otherwise the page's text.
  */
+
+import { readWords } from "../sourceText";
 
 export interface ExtractedWebRecipe {
   url: string;
@@ -13,10 +13,10 @@ export interface ExtractedWebRecipe {
   cookTime?: string | number;
   recipeYield?: string | number;
   ingredients: string[];
-  instructions: { step: number; text: string }[];
+  instructions: { text: string; section?: string }[];
   image?: string;
   pageText?: string;
-  isSchemaOrg?: boolean;
+  isSchemaOrg: boolean; // The page has its recipe as data
 }
 
 const SOCIAL_DOMAINS = [
@@ -34,40 +34,35 @@ const SOCIAL_DOMAINS = [
   "snapchat.com",
 ];
 
-export function findRecipeUrlInText(text?: string): string | null {
-  if (!text || typeof text !== "string") return null;
-  const urlRegex = /https?:\/\/[^\s<>"'()]+/gi;
-  const matches = text.match(urlRegex) || [];
-
-  for (const rawUrl of matches) {
+// Links in a caption that could lead to its recipe
+function findLinks(text?: string): string[] {
+  const links: string[] = [];
+  for (const link of text?.match(/https?:\/\/[^\s<>"'()]+/gi) ?? []) {
     try {
-      const clean = rawUrl.replace(/[.,;!?]+$/, "");
-      const parsed = new URL(clean);
-      const host = parsed.hostname.toLowerCase();
-      const isSocial = SOCIAL_DOMAINS.some(
-        (dom) => host === dom || host.endsWith(`.${dom}`)
-      );
-      if (!isSocial && clean.length > 10) {
-        return clean;
-      }
-    } catch {}
+      const address = new URL(link.replace(/[.,;!?]+$/, ""));
+      const host = address.hostname.toLowerCase();
+      if (!SOCIAL_DOMAINS.some(domain => host === domain || host.endsWith(`.${domain}`)) && !links.includes(address.href)) links.push(address.href);
+    } catch { /* Not an address */ }
+  }
+  return links;
+}
+
+// The recipe page a caption links to. It has to be about the same dish, because captions also link to shops, sponsors and other recipes.
+export async function findLinkedRecipe(caption: string | undefined, title: string | undefined): Promise<ExtractedWebRecipe | null> {
+  const topic = new Set(readWords(`${title || ""} ${(caption || "").split("\n")[0]}`.replace(/https?:\/\/\S+/g, "")));
+  for (const link of findLinks(caption).slice(0, 3)) {
+    const { page } = await fetchRecipePage(link);
+    if (!page?.isSchemaOrg || page.ingredients.length === 0 || page.instructions.length === 0) continue;
+    const name = readWords(page.name).filter(word => !["recip", "easy", "best"].includes(word));
+    if (name.filter(word => topic.has(word)).length >= Math.max(1, name.length / 2)) return page;
   }
   return null;
 }
 
 function flattenJsonLdItems(data: any): any[] {
-  const items: any[] = [];
-  if (Array.isArray(data)) {
-    for (const elem of data) {
-      items.push(...flattenJsonLdItems(elem));
-    }
-  } else if (data && typeof data === "object") {
-    items.push(data);
-    if (Array.isArray(data["@graph"])) {
-      items.push(...flattenJsonLdItems(data["@graph"]));
-    }
-  }
-  return items;
+  if (Array.isArray(data)) return data.flatMap(flattenJsonLdItems);
+  if (!data || typeof data !== "object") return [];
+  return [data, ...flattenJsonLdItems(data["@graph"]), ...flattenJsonLdItems(data.mainEntity)];
 }
 
 function isRecipeSchemaType(typeVal: any): boolean {
@@ -81,173 +76,120 @@ function isRecipeSchemaType(typeVal: any): boolean {
   return false;
 }
 
-function decodeHtmlEntities(str: string): string {
-  return str
-    .replace(/&amp;/gi, "&")
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;|&#x27;/gi, "'")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&#(\d+);/g, (_, dec) => String.fromCharCode(Number(dec)))
+const ENTITIES: Record<string, string> = {
+  quot: '"', apos: "'", lt: "<", gt: ">", nbsp: " ", frac12: "½", frac14: "¼", frac34: "¾", deg: "°", rsquo: "’", lsquo: "‘", ldquo: "“", rdquo: "”", ndash: "–", mdash: "—",
+  hellip: "…", eacute: "é", egrave: "è", ntilde: "ñ", ccedil: "ç", uuml: "ü", ouml: "ö", auml: "ä", times: "×", bull: "•",
+};
+export function decodeHtmlEntities(text: string): string {
+  return text
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&amp;/gi, "&") // First, because some sites write "&amp;#39;"
+    .replace(/&#(?:x([0-9a-f]+)|(\d+));/gi, (all, hex, decimal) => {
+      const code = hex ? parseInt(hex, 16) : Number(decimal);
+      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : all;
+    })
+    .replace(/&([a-z]+\d*);/gi, (all, name) => ENTITIES[name.toLowerCase()] ?? all)
     .replace(/<[^>]+>/g, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
 
-function parseSchemaInstructions(rawInst: any): { step: number; text: string }[] {
-  const steps: { step: number; text: string }[] = [];
-  if (!rawInst) return steps;
-
-  if (typeof rawInst === "string") {
-    for (const line of rawInst.split(/\r?\n/)) {
-      const clean = decodeHtmlEntities(line);
-      if (clean) steps.push({ step: steps.length + 1, text: clean });
-    }
-  } else if (Array.isArray(rawInst)) {
-    for (const item of rawInst) {
-      if (typeof item === "string") {
-        const clean = decodeHtmlEntities(item);
-        if (clean) steps.push({ step: steps.length + 1, text: clean });
-      } else if (item && typeof item === "object") {
-        const itype = String(item["@type"] || "").toLowerCase();
-        if (itype.includes("howtosection") && Array.isArray(item.itemListElement)) {
-          for (const sub of item.itemListElement) {
-            const txt = decodeHtmlEntities(String(sub?.text || sub?.name || ""));
-            if (txt) steps.push({ step: steps.length + 1, text: txt });
-          }
-        } else {
-          const txt = decodeHtmlEntities(String(item.text || item.name || ""));
-          if (txt) steps.push({ step: steps.length + 1, text: txt });
-        }
-      }
-    }
+function readSteps(data: any, section?: string): { text: string; section?: string }[] {
+  if (typeof data === "string") {
+    return data.replace(/<\/(?:p|li|div)>|<br\s*\/?>/gi, "\n").split(/\r?\n/).map(decodeHtmlEntities).filter(Boolean).map(text => ({ text, ...(section ? { section } : {}) }));
   }
-  return steps;
+  if (Array.isArray(data)) return data.flatMap(item => readSteps(item, section));
+  if (!data || typeof data !== "object") return [];
+  if (data.itemListElement) return readSteps(data.itemListElement, /section/i.test(String(data["@type"])) && data.name ? decodeHtmlEntities(String(data.name)) : section);
+  return readSteps(String(data.text || data.name || ""), section);
 }
 
-export async function fetchSchemaRecipe(url: string): Promise<ExtractedWebRecipe | null> {
-  if (!url) return null;
+const readName = (value: any): string => decodeHtmlEntities(String((Array.isArray(value) ? value[0] : value)?.name ?? (Array.isArray(value) ? value[0] : value) ?? ""));
+const readImage = (value: any): string | undefined => {
+  const image = Array.isArray(value) ? value[0] : value;
+  const address = typeof image === "string" ? image : image?.url;
+  return typeof address === "string" && /^https?:/i.test(address) ? address : undefined;
+};
 
+// Some sites leave line breaks inside their data, which isn't valid
+function parseData(json: string): any {
   try {
-    const res = await fetch(url, {
+    return JSON.parse(json);
+  } catch {
+    try { return JSON.parse(json.replace(/[\u0000-\u001f]+/g, " ")); } catch { return null; }
+  }
+}
+
+function readPageText(html: string): string {
+  return html
+    .replace(/<(script|style|noscript|svg|footer|nav|header|form|iframe)\b[^>]*>[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<\/?(?:p|div|li|ul|ol|br|h[1-6]|tr|td|section|article)\b[^>]*>/gi, "\n")
+    .split(/\n+/)
+    .map(decodeHtmlEntities)
+    .filter(line => line.length > 1)
+    .join("\n")
+    .slice(0, 60000); // The recipe often comes after a long story
+}
+
+// Some sites leave the amounts out of their data and only show them on the page. The same words with a number in front are the same line.
+function restoreAmounts(ingredients: string[], html: string): string[] {
+  if (ingredients.every(line => /\p{N}/u.test(line))) return ingredients;
+  const letters = (line: string) => line.toLowerCase().replace(/[^\p{L}]/gu, "");
+  const shown = new Map(readPageText(html).split("\n").map(line => line.replace(/^[^\p{L}\p{N}]+/u, "")).filter(line => /^\p{N}/u.test(line) && line.length < 200).map(line => [letters(line), line]));
+  return ingredients.map(line => /\p{N}/u.test(line) ? line : shown.get(letters(line)) ?? line);
+}
+
+export async function fetchRecipePage(url: string): Promise<{ page?: ExtractedWebRecipe; status?: number }> {
+  let html = "";
+  try {
+    const response = await fetch(url, {
       headers: {
-        "User-Agent":
-          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-        Accept:
-          "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         "Accept-Language": "en-US,en;q=0.9",
       },
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(10000),
     });
-
-    if (!res.ok) return null;
-    const html = await res.text();
-
-    const jsonLdBlocks =
-      html.match(/<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi) || [];
-
-    for (const block of jsonLdBlocks) {
-      try {
-        const rawJson = block
-          .replace(/<script\b[^>]*>/i, "")
-          .replace(/<\/script>/i, "")
-          .trim();
-        const parsed = JSON.parse(rawJson);
-        const items = flattenJsonLdItems(parsed);
-
-        const recipeObj = items.find((it: any) => it && isRecipeSchemaType(it["@type"]));
-
-        if (recipeObj) {
-          const rawIngredients = Array.isArray(recipeObj.recipeIngredient)
-            ? recipeObj.recipeIngredient
-            : Array.isArray(recipeObj.ingredients)
-            ? recipeObj.ingredients
-            : typeof recipeObj.recipeIngredient === "string"
-            ? [recipeObj.recipeIngredient]
-            : [];
-
-          const cleanIngredients = rawIngredients
-            .map((ing: any) => decodeHtmlEntities(String(ing)))
-            .filter(Boolean);
-
-          const instructions = parseSchemaInstructions(recipeObj.recipeInstructions);
-
-          if (cleanIngredients.length > 0 || instructions.length > 0) {
-            let image = "";
-            if (typeof recipeObj.image === "string") {
-              image = recipeObj.image;
-            } else if (Array.isArray(recipeObj.image) && recipeObj.image[0]) {
-              image =
-                typeof recipeObj.image[0] === "string"
-                  ? recipeObj.image[0]
-                  : recipeObj.image[0].url || "";
-            } else if (recipeObj.image && recipeObj.image.url) {
-              image = recipeObj.image.url;
-            }
-
-            let author = "";
-            if (typeof recipeObj.author === "string") {
-              author = recipeObj.author;
-            } else if (Array.isArray(recipeObj.author) && recipeObj.author[0]) {
-              author = recipeObj.author[0]?.name || String(recipeObj.author[0] || "");
-            } else if (recipeObj.author && typeof recipeObj.author === "object") {
-              author = recipeObj.author.name || "";
-            }
-
-            return {
-              url,
-              name: decodeHtmlEntities(String(recipeObj.name || "Web Recipe")),
-              description: recipeObj.description
-                ? decodeHtmlEntities(String(recipeObj.description))
-                : undefined,
-              author: author ? decodeHtmlEntities(author) : undefined,
-              prepTime: recipeObj.prepTime,
-              cookTime: recipeObj.cookTime,
-              recipeYield: Array.isArray(recipeObj.recipeYield)
-                ? recipeObj.recipeYield[0]
-                : recipeObj.recipeYield,
-              ingredients: cleanIngredients,
-              instructions,
-              image: image || undefined,
-              isSchemaOrg: true,
-            };
-          }
-        }
-      } catch {}
-    }
-
-    // Fallback: extract OpenGraph metadata + clean readable article text for websites without JSON-LD
-    const ogTitleMatch =
-      html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i) ||
-      html.match(/<title[^>]*>([^<]+)<\/title>/i);
-    const ogImageMatch = html.match(
-      /<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i
-    );
-    const cleanedText = html
-      .replace(/<(script|style|noscript|svg|footer|nav|header)[^>]*>[\s\S]*?<\/\1>/gi, " ")
-      .replace(/<[^>]+>/g, "\n")
-      .split(/\r?\n/)
-      .map((line) => decodeHtmlEntities(line))
-      .filter((line) => line.length > 3)
-      .join("\n")
-      .slice(0, 12000);
-
-    if (cleanedText.length > 150) {
-      return {
-        url,
-        name: ogTitleMatch ? decodeHtmlEntities(ogTitleMatch[1]) : "Web Recipe",
-        description: cleanedText.slice(0, 300),
-        ingredients: [],
-        instructions: [],
-        image: ogImageMatch ? ogImageMatch[1] : undefined,
-        pageText: cleanedText,
-        isSchemaOrg: false,
-      };
-    }
-  } catch (err: any) {
-    console.warn(`[WebRecipeRecovery] Failed to fetch schema recipe from ${url}:`, err?.message || err);
+    if (!response.ok) return { status: response.status };
+    html = await response.text();
+  } catch (e: any) {
+    console.warn(`Couldn't read ${new URL(url).hostname}:`, e?.message || e);
+    return {};
   }
 
-  return null;
+  const meta = (name: string) => {
+    const tag = html.match(new RegExp(`<meta[^>]+(?:property|name)=["']${name}["'][^>]*>`, "i"))?.[0];
+    return decodeHtmlEntities(tag?.match(/content=(?:"([^"]*)"|'([^']*)')/i)?.slice(1).find(Boolean) ?? "");
+  };
+  const title = meta("og:title") || decodeHtmlEntities(html.match(/<title[^>]*>([^<]+)<\/title>/i)?.[1] ?? "");
+  const image = readImage(meta("og:image"));
+
+  for (const [, json] of html.matchAll(/<script\b[^>]*type=["']?application\/ld\+json["']?[^>]*>([\s\S]*?)<\/script>/gi)) {
+    const data = flattenJsonLdItems(parseData(json.trim())).find(item => isRecipeSchemaType(item["@type"]));
+    if (!data) continue;
+    const ingredients = [data.recipeIngredient ?? data.ingredients ?? []].flat().map((line: any) => decodeHtmlEntities(String(line))).filter(Boolean);
+    const instructions = readSteps(data.recipeInstructions);
+    if (ingredients.length === 0 && instructions.length === 0) continue;
+    return {
+      page: {
+        url,
+        name: decodeHtmlEntities(String(data.name || "")) || title || "Web recipe",
+        description: data.description ? decodeHtmlEntities(String(data.description)) : undefined,
+        author: readName(data.author) || undefined,
+        prepTime: data.prepTime,
+        cookTime: data.cookTime,
+        // ["6", "6 servings"]
+        recipeYield: [data.recipeYield ?? []].flat().map(String).sort((a, b) => b.length - a.length)[0],
+        ingredients: restoreAmounts(ingredients, html),
+        instructions,
+        image: readImage(data.image) ?? image,
+        pageText: ingredients.length === 0 || instructions.length === 0 ? readPageText(html) : undefined,
+        isSchemaOrg: true,
+      },
+    };
+  }
+
+  const pageText = readPageText(html);
+  if (pageText.length < 150) return {};
+  return { page: { url, name: title || "Web recipe", ingredients: [], instructions: [], image, pageText, isSchemaOrg: false } };
 }

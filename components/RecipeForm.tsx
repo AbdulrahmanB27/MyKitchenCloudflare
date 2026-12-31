@@ -4,7 +4,7 @@ import { Recipe, Instruction, Ingredient } from '../types';
 import { X, Plus, Save, Trash2, Upload, Clipboard, Image as ImageIcon, Lightbulb, Clock, RefreshCw, Users, Loader, CookingPot, AlertCircle, ArrowRightLeft, Scale, Activity, Link as LinkIcon, User, Lock, ChevronDown, Copy, Check, GripVertical, Camera, Sparkles } from 'lucide-react';
 import { v4 as uuidv4 } from 'uuid';
 import * as db from '../services/db';
-import { extractRecipeFromSocialVideo } from '../services/ai';
+import { importRecipe, isKeyProblem } from '../services/ai';
 import { sanitize, isNotEmpty, isValidUrl } from '../utils/validation';
 import { prepareImage } from '../utils/image';
 import { parseAmount, parseTimeRange } from '../utils/amounts';
@@ -18,6 +18,7 @@ interface RecipeFormProps {
   mergedSiblings?: Recipe[];
   onSave: (recipe: Recipe) => Promise<boolean>; // false when it isn't saved yet, for example while signing in
   onDelete?: (id: string) => void;
+  onOpenAISettings?: () => void; // Where people add their AI key
   onClose: () => void;
 }
 
@@ -39,7 +40,7 @@ interface InstructionBlock {
     steps: Instruction[];
 }
 
-const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [], onSave, onDelete, onClose }) => {
+const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [], onSave, onDelete, onOpenAISettings, onClose }) => {
   const INPUT_CLASS = "w-full px-3 py-2 rounded-lg border border-border-thin dark:border-border-dark bg-bg-subtle dark:bg-card-dark/50 text-text-main dark:text-text-main-dark font-sans outline-none focus:ring-2 focus:ring-forest-green dark:focus:ring-accent-herb transition-all placeholder:text-text-secondary/50";
   const LABEL_CLASS = "block text-sm font-bold text-text-secondary mb-1 dark:text-accent-herb/80";
 
@@ -542,9 +543,9 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
           url: formData.video?.url ? sanitize(formData.video.url) : '',
           note: formData.video?.note ? sanitize(formData.video.note) : ''
       },
-      prepTime: prep.min,
+      prepTime: prepTimeStr.trim() ? prep.min : undefined, // Blank means that it isn't known
       prepTimeMax: prep.max,
-      cookTime: cook.min,
+      cookTime: cookTimeStr.trim() ? cook.min : undefined,
       cookTimeMax: cook.max,
       servings: parseNum(formData.servings) || 1, 
       nutrition: {
@@ -872,23 +873,25 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
       setIsImportingUrl(true);
       try {
           const settings = await db.getSettings();
-          const res = await extractRecipeFromSocialVideo({ url }, settings);
-          if (res.hasRecipe === false || !res.recipe) {
-              showToast(res.rejectionReason || "Could not extract a recipe from this URL.", 'error');
+          const res = await importRecipe({ url }, settings);
+          if (!res.recipe) {
+              showToast(res.rejectionReason || "There's no recipe at this link.", 'error');
               return;
           }
           const importedRecipe: Recipe = {
               ...formData,
               ...res.recipe,
-              name: res.recipe.name || res.title || formData.name || 'Imported Recipe',
-              image: res.recipe.image || res.thumbnailUrl || res.image || formData.image || '',
-              source: res.recipe.source || { name: res.detectedSource || 'Website', url },
+              name: res.recipe.name || formData.name || 'Imported Recipe',
+              image: res.recipe.image || formData.image || '',
           } as Recipe;
           loadRecipeData(importedRecipe);
           setImportUrlInput('');
-          showToast(`Imported "${importedRecipe.name}"! Review details and click Save.`, 'success');
+          showToast(res.basis === 'video' ? `Read "${importedRecipe.name}" from the video. Compare the amounts with it before you save.`
+              : res.missingDetails.length > 0 ? `Imported "${importedRecipe.name}". Not given: ${res.missingDetails.join('; ')}.`
+              : `Imported "${importedRecipe.name}". Check it and save.`, 'success');
       } catch (err: any) {
-          showToast(err.message || "Failed to import recipe from URL.", 'error');
+          if (isKeyProblem(err)) onOpenAISettings?.();
+          showToast(err.message || "The link couldn't be imported. Try again.", 'error');
       } finally {
           setIsImportingUrl(false);
       }

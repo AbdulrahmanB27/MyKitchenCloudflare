@@ -140,7 +140,8 @@ const App: React.FC = () => {
   
   // Auth State
   const [showAuthModal, setShowAuthModal] = useState(false);
-  const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [showSettingsModal, setShowSettingsModal] = useState<boolean | 'ai'>(false);
+  const openAISettings = () => setShowSettingsModal('ai'); // At the box for the person's AI key
   const [authModalView, setAuthModalView] = useState<'login' | 'register' | 'switch'>('login');
   const [authModalFamilyName, setAuthModalFamilyName] = useState('');
   const [authVersion, setAuthVersion] = useState(0);
@@ -1319,8 +1320,8 @@ const App: React.FC = () => {
                     const recipe = findRecipeById(recipes, id);
                     if (recipe) setActiveRecipeId(recipe.id);
                     else showToast("That recipe isn't in your kitchen any more.", 'error');
-                }} settings={settings} />}
-                {currentView === 'recommendations' && <Recommendations showToast={showToast} showAlert={showAlert} showConfirm={showConfirm} onOpenMenu={() => setIsMobileMenuOpen(true)} recipes={recipes} onOpenRecipe={(r) => setActiveRecipeId(r.id)} settings={settings} />}
+                }} settings={settings} onOpenAISettings={openAISettings} />}
+                {currentView === 'recommendations' && <Recommendations showToast={showToast} showAlert={showAlert} showConfirm={showConfirm} onOpenMenu={() => setIsMobileMenuOpen(true)} recipes={recipes} onOpenRecipe={(r) => setActiveRecipeId(r.id)} settings={settings} onOpenAISettings={openAISettings} />}
                 {currentView === 'restaurants' && (settings.enableRestaurants ?? ENABLE_RESTAURANTS) && <RestaurantList showToast={showToast} showConfirm={showConfirm} showAlert={showAlert} onOpenMenu={() => setIsMobileMenuOpen(true)} />}
 
                 {currentView === 'recipes' && (
@@ -1573,6 +1574,7 @@ const App: React.FC = () => {
             onClose={() => { setIsFormOpen(false); setEditingRecipe(null); }} 
             onSave={handleSaveRecipe} 
             onDelete={handleDeleteRecipe}
+            onOpenAISettings={openAISettings}
         />
       )}
 
@@ -1626,7 +1628,7 @@ const App: React.FC = () => {
       )}
 
       {showAuthModal && <AuthModal showToast={showToast} showAlert={showAlert} showConfirm={showConfirm} initialFamilyName={authModalFamilyName} initialView={authModalView} onClose={closeAuthModal} onSuccess={handleAuthSuccess} onBackup={handleExport} />}
-      {showSettingsModal && <SettingsModal onClose={() => setShowSettingsModal(false)} settings={settings} onUpdateSettings={handleUpdateSettings} onExport={handleExport} onImport={handleImportClick} recipes={recipes} />}
+      {showSettingsModal && <SettingsModal openAI={showSettingsModal === 'ai'} onClose={() => setShowSettingsModal(false)} settings={settings} onUpdateSettings={handleUpdateSettings} onExport={handleExport} onImport={handleImportClick} recipes={recipes} />}
       {isRecipeSwipeMode && (
           <RecipeSwipeMode 
               recipes={filteredRecipes} 
@@ -1659,10 +1661,10 @@ const App: React.FC = () => {
       {/* Also with the AI features off: a link shared from another app opens it, and most recipe websites don't need them */}
       <AIVideoImportModal 
           isOpen={isAIVideoModalOpen}
-          onClose={() => setIsAIVideoModalOpen(false)}
+          onClose={() => { setIsAIVideoModalOpen(false); setSharedVideoUrl(''); }}
           onSaveRecipe={handleAIVideoRecipeSave}
+          onOpenAISettings={openAISettings}
           settings={settings}
-          showToast={showToast}
           initialSharedUrl={sharedVideoUrl}
       />
       

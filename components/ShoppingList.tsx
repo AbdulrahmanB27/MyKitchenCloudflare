@@ -8,7 +8,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { normalizeIngredient } from '../utils/format';
 import { parseAmount } from '../utils/amounts';
 import { applyTidiedList, describeListItem, formatListItem } from '../utils/shopping';
-import { normalizeShoppingItems } from '../services/ai';
+import { hasAIKey, isKeyProblem, normalizeShoppingItems } from '../services/ai';
 import Checkbox from './Checkbox';
 
 interface ShoppingListProps {
@@ -20,6 +20,7 @@ interface ShoppingListProps {
   showConfirm?: (title: string, message: string, onConfirm: () => void) => void;
   showAlert?: (title: string, message: string) => void;
   settings?: AppSettings;
+  onOpenAISettings?: () => void; // Where people add their AI key
 }
 
 type ViewMode = 'by-recipe' | 'combined';
@@ -35,7 +36,7 @@ interface CombinedItem {
   itemIds: string[]; // All underlying item IDs
 }
 
-const ShoppingList: React.FC<ShoppingListProps> = ({ onOpenMenu, allTags, pinnedTags, onOpenRecipe, showToast, showConfirm, showAlert, settings }) => {
+const ShoppingList: React.FC<ShoppingListProps> = ({ onOpenMenu, allTags, pinnedTags, onOpenRecipe, showToast, showConfirm, showAlert, settings, onOpenAISettings }) => {
   const [items, setItems] = useState<ShoppingItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState<ViewMode>('combined');
@@ -46,18 +47,19 @@ const ShoppingList: React.FC<ShoppingListProps> = ({ onOpenMenu, allTags, pinned
 
   const handleAINormalize = async () => {
     if (items.length === 0 || isNormalizing) return;
+    if (!hasAIKey(settings)) return onOpenAISettings?.();
     setIsNormalizing(true);
     try {
-      const res = await normalizeShoppingItems(items.map(item => ({ ...item, text: describeListItem(item) })), settings);
-      if (res.normalizedItems && res.normalizedItems.length > 0) {
-        await db.clearShoppingList(false);
-        await db.upsertShoppingItems(applyTidiedList(items, res.normalizedItems));
-        await loadItems();
-        showToast?.(`AI optimized shopping list! Merged ${res.mergedCount} overlapping items.`, 'success');
-      }
+      const tidied = applyTidiedList(items, await normalizeShoppingItems(items.map(item => ({ ...item, text: describeListItem(item) })), settings));
+      await db.clearShoppingList(false);
+      await db.upsertShoppingItems(tidied);
+      await loadItems();
+      const joined = items.length - tidied.length;
+      showToast?.(joined > 0 ? `Tidied. ${joined} ${joined === 1 ? 'item was' : 'items were'} joined with another.` : 'Tidied. Nothing needed joining.', 'success');
     } catch (err: any) {
       console.error(err);
-      showToast?.(err.message || 'Failed to normalize shopping items with AI.', 'error');
+      if (isKeyProblem(err)) onOpenAISettings?.();
+      showToast?.(err.message || "The list couldn't be tidied. Try again.", 'error');
     } finally {
       setIsNormalizing(false);
     }

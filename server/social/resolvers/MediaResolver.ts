@@ -1,271 +1,70 @@
 import type { MediaResolver, ResolvedMedia, SupportedPlatform } from "../types";
-import { findRecipeUrlInText, fetchSchemaRecipe } from "./WebRecipeRecovery";
+import { decodeHtmlEntities } from "./WebRecipeRecovery";
 
-/**
- * 2. Direct Embed & OpenGraph Resolver (Worker-Safe Lightweight Fallback)
- * Uses public oEmbed endpoints, Instagram embed contextJSON, and OpenGraph meta tags.
- */
-export class DirectEmbedResolver implements MediaResolver {
-  name = "direct_embed";
+const BROWSER = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
-  canHandle(platform: SupportedPlatform): boolean {
-    return platform === "instagram" || platform === "tiktok" || platform === "web";
-  }
-
-  async resolve(input: { url: string; platform: SupportedPlatform }): Promise<ResolvedMedia | null> {
-    const { url, platform } = input;
-    try {
-      if (platform === "web") {
-        const schema = await fetchSchemaRecipe(url);
-        if (schema) {
-          return {
-            platform: "web",
-            sourceId: url,
-            title: schema.name || "Web Recipe",
-            caption: schema.description || "",
-            thumbnailUrl: schema.image,
-            recipeWebsiteUrl: url,
-            recipeWebsiteData: schema,
-            resolverUsed: this.name,
-          };
-        }
-        return null;
-      }
-
-      if (platform === "tiktok") {
-        const oembedUrl = `https://www.tiktok.com/oembed?url=${encodeURIComponent(url)}`;
-        const res = await fetch(oembedUrl, {
-          headers: {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-          },
-        });
-        if (res.ok) {
-          const data: any = await res.json();
-          const caption = data.title || "";
-          if (!caption && !data.author_name) return null;
-
-          let recipeWebsiteUrl: string | undefined = undefined;
-          let recipeWebsiteData: any = undefined;
-          const discoveredUrl = findRecipeUrlInText(caption);
-          if (discoveredUrl) {
-            recipeWebsiteUrl = discoveredUrl;
-            const schema = await fetchSchemaRecipe(discoveredUrl);
-            if (schema) recipeWebsiteData = schema;
-          }
-
-          return {
-            platform,
-            sourceId: url,
-            title: data.title || "",
-            creator: data.author_name || "",
-            caption,
-            thumbnailUrl: data.thumbnail_url,
-            recipeWebsiteUrl,
-            recipeWebsiteData,
-            resolverUsed: this.name,
-          };
-        }
-      }
-
-      if (platform === "instagram") {
-        const match = url.match(/\/(?:reel|p|reels)\/([A-Za-z0-9_-]+)/);
-        const shortcode = match ? match[1] : null;
-        const embedUrl = shortcode
-          ? `https://www.instagram.com/p/${shortcode}/embed/captioned/`
-          : url.endsWith("/")
-          ? `${url}embed/captioned/`
-          : `${url}/embed/captioned/`;
-
-        const res = await fetch(embedUrl, {
-          headers: {
-            "User-Agent":
-              "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-            "Accept-Language": "en-US,en;q=0.9",
-          },
-        });
-
-        let cleanCaption = "";
-        let creator: string | undefined = undefined;
-        let thumbnailUrl: string | undefined = undefined;
-        let directVideoUrl: string | undefined = undefined;
-
-        if (res.ok) {
-          const html = await res.text();
-          // 1. Parse contextJSON if present
-          const ctxMatch = html.match(/"contextJSON"\s*:\s*("(?:\\.|[^"\\])*")/);
-          if (ctxMatch) {
-            try {
-              const rawStr = JSON.parse(ctxMatch[1]);
-              const ctxData = JSON.parse(rawStr);
-              const media =
-                ctxData?.gql_data?.shortcode_media || ctxData?.shortcode_media || {};
-              creator = media?.owner?.username || media?.owner?.full_name;
-              const edges = media?.edge_media_to_caption?.edges;
-              if (Array.isArray(edges) && edges[0]?.node?.text) {
-                cleanCaption = edges[0].node.text.trim();
-              }
-              thumbnailUrl = media?.display_url || media?.thumbnail_src;
-              directVideoUrl = media?.video_url;
-            } catch {}
-          }
-
-          // 2. Fallback HTML tags
-          if (!cleanCaption) {
-            const captionMatch = html.match(/<div class="Caption"[^>]*>([\s\S]*?)<\/div>/i);
-            if (captionMatch) {
-              cleanCaption = captionMatch[1]
-                .replace(/<div class="CaptionComments"[\s\S]*$/i, "")
-                .replace(/<a class="CaptionUsername"[^>]*>[^<]*<\/a>/i, "")
-                .replace(/<br\s*\/?>/gi, "\n")
-                .replace(/<[^>]+>/g, " ")
-                .trim();
-            }
-          }
-          if (!creator) {
-            const authorMatch =
-              html.match(/<a[^>]+class="[^"]*CaptionUsername[^"]*"[^>]*>([^<]+)<\/a>/i) ||
-              html.match(/<span[^>]+class="[^"]*UsernameText[^"]*"[^>]*>([^<]+)<\/span>/i) ||
-              html.match(/<a[^>]+class="[^"]*UsernameText[^"]*"[^>]*>([^<]+)<\/a>/i);
-            if (authorMatch) creator = authorMatch[1].trim();
-          }
-        }
-
-        // 3. OpenGraph crawler fallback
-        if ((!cleanCaption || !thumbnailUrl) && shortcode) {
-          try {
-            const ogRes = await fetch(`https://www.instagram.com/p/${shortcode}/`, {
-              headers: { "User-Agent": "facebookexternalhit/1.1" },
-            });
-            if (ogRes.ok) {
-              const ogHtml = await ogRes.text();
-              const ogDesc = ogHtml.match(/<meta property="og:description" content="([^"]+)"/i);
-              const ogImg = ogHtml.match(/<meta property="og:image" content="([^"]+)"/i);
-              if (ogDesc && !cleanCaption) {
-                const rawDesc = ogDesc[1];
-                const qMatch = rawDesc.match(/:\s*"([\s\S]+)"\.?\s*$/);
-                cleanCaption = (qMatch ? qMatch[1] : rawDesc).trim();
-              }
-              if (ogImg && !thumbnailUrl) {
-                thumbnailUrl = ogImg[1].replace(/&amp;/g, "&");
-              }
-            }
-          } catch {}
-        }
-
-        if (cleanCaption || creator || thumbnailUrl || directVideoUrl) {
-          let recipeWebsiteUrl: string | undefined = undefined;
-          let recipeWebsiteData: any = undefined;
-          const discoveredUrl = findRecipeUrlInText(cleanCaption);
-          if (discoveredUrl) {
-            recipeWebsiteUrl = discoveredUrl;
-            const schema = await fetchSchemaRecipe(discoveredUrl);
-            if (schema) recipeWebsiteData = schema;
-          }
-
-          return {
-            platform,
-            sourceId: shortcode || url,
-            directVideoUrl,
-            caption: cleanCaption,
-            description: cleanCaption,
-            title: cleanCaption.slice(0, 80) || "Instagram Recipe",
-            creator,
-            thumbnailUrl,
-            recipeWebsiteUrl,
-            recipeWebsiteData,
-            resolverUsed: this.name,
-          };
-        }
-      }
-    } catch (err: any) {
-      console.warn(`[DirectEmbedResolver] Error resolving ${platform}:`, err?.message || err);
-    }
-    return null;
-  }
+async function readTikTok(url: string): Promise<ResolvedMedia | null> {
+  const response = await fetch(`https://www.tiktok.com/oembed?url=${encodeURIComponent(url)}`, { headers: { "User-Agent": BROWSER }, signal: AbortSignal.timeout(8000) });
+  if (!response.ok) return null;
+  const data: any = await response.json();
+  return { caption: data.title || "", creator: data.author_name || undefined, thumbnailUrl: data.thumbnail_url };
 }
 
-/**
- * 3. Supadata Resolver (Optional Plug-In if SUPADATA_API_KEY is present)
- */
-export class SupadataResolver implements MediaResolver {
-  name = "supadata";
+// Instagram shows a public post's caption in the version of the post that other sites can embed
+async function readInstagram(url: string): Promise<ResolvedMedia | null> {
+  const id = url.match(/\/(?:reel|p|reels)\/([A-Za-z0-9_-]+)/)?.[1];
+  if (!id) return null;
+  const post: ResolvedMedia = { caption: "" };
 
-  canHandle(platform: SupportedPlatform): boolean {
-    return platform === "instagram" || platform === "tiktok";
-  }
-
-  async resolve(input: { url: string; platform: SupportedPlatform; env?: any }): Promise<ResolvedMedia | null> {
-    const apiKey = input.env?.SUPADATA_API_KEY || (typeof process !== "undefined" ? process.env?.SUPADATA_API_KEY : undefined);
-    if (!apiKey) return null;
-
-    try {
-      const endpoint =
-        input.platform === "instagram"
-          ? "https://api.supadata.ai/v1/instagram/post"
-          : "https://api.supadata.ai/v1/tiktok/video";
-
-      const res = await fetch(`${endpoint}?url=${encodeURIComponent(input.url)}`, {
-        headers: { "x-api-key": apiKey },
-      });
-
-      if (res.ok) {
-        const data: any = await res.json();
-        return {
-          platform: input.platform,
-          sourceId: data.id || input.url,
-          directVideoUrl: data.video_url || data.download_url,
-          caption: data.caption || data.description || "",
-          description: data.description || "",
-          title: data.caption?.slice(0, 80) || "Social Video",
-          creator: data.author?.username || data.author?.name,
-          thumbnailUrl: data.thumbnail_url,
-          resolverUsed: this.name,
-        };
-      }
-    } catch (err: any) {
-      console.warn("[SupadataResolver] Failed:", err?.message || err);
+  const embed = await fetch(`https://www.instagram.com/p/${id}/embed/captioned/`, { headers: { "User-Agent": BROWSER, "Accept-Language": "en-US,en;q=0.9" }, signal: AbortSignal.timeout(8000) }).catch(() => null);
+  if (embed?.ok) {
+    const html = await embed.text();
+    const json = html.match(/"contextJSON"\s*:\s*("(?:\\.|[^"\\])*")/);
+    if (json) {
+      try {
+        const data = JSON.parse(JSON.parse(json[1]));
+        const media = data?.gql_data?.shortcode_media || data?.shortcode_media || {};
+        post.caption = media.edge_media_to_caption?.edges?.[0]?.node?.text?.trim() || "";
+        post.creator = media.owner?.username;
+        post.thumbnailUrl = media.display_url || media.thumbnail_src;
+      } catch { /* Instagram changed it. Read the page itself. */ }
     }
-    return null;
+    if (!post.caption) {
+      const caption = html.match(/<div class="Caption"[^>]*>([\s\S]*?)<\/div>/i)?.[1] ?? "";
+      post.caption = caption
+        .replace(/<a class="CaptionUsername"[^>]*>[^<]*<\/a>/i, "")
+        .split(/<br\s*\/?>/i).map(decodeHtmlEntities).join("\n").trim();
+    }
+    post.creator ??= html.match(/class="[^"]*(?:CaptionUsername|UsernameText)[^"]*"[^>]*>([^<]+)</i)?.[1].trim();
   }
+
+  if (!post.caption || !post.thumbnailUrl) {
+    const page = await fetch(`https://www.instagram.com/p/${id}/`, { headers: { "User-Agent": "facebookexternalhit/1.1" }, signal: AbortSignal.timeout(8000) }).catch(() => null);
+    if (page?.ok) {
+      const html = await page.text();
+      const meta = (name: string) => html.match(new RegExp(`<meta property="og:${name}" content="([^"]*)"`, "i"))?.[1] ?? "";
+      // 12K likes, 80 comments - cook on May 1, 2026: "The caption"
+      const caption = meta("description").split(/\r?\n|&#10;/).map(decodeHtmlEntities).join("\n").match(/:\s*["“]([\s\S]+)["”]\.?\s*$/)?.[1];
+      if (caption && !post.caption) post.caption = caption.trim();
+      if (!post.thumbnailUrl && meta("image")) post.thumbnailUrl = decodeHtmlEntities(meta("image"));
+    }
+  }
+  return post.caption || post.thumbnailUrl ? post : null;
 }
 
-// Resolvers that only work on a computer. server.ts adds yt-dlp here. It can't run on Cloudflare.
+// Resolvers that only work on a computer. server.ts adds yt-dlp here, which can also download the video. It can't run on Cloudflare.
 export const localResolvers: MediaResolver[] = [];
 
-/**
- * Composite Resolver that chains resolvers in order of capability
- */
-export class CompositeMediaResolver {
-  private resolvers: MediaResolver[];
-
-  constructor() {
-    this.resolvers = [
-      ...localResolvers,          // Primary, on a computer: Python yt-dlp + curl_cffi + FFmpeg + WebRecipeRecovery
-      new DirectEmbedResolver(),  // Worker-compatible oEmbed + contextJSON + OpenGraph fallback
-      new SupadataResolver(),     // Optional external API fallback
-    ];
+export async function resolvePost(input: { url: string; platform: SupportedPlatform; cookie?: string }): Promise<ResolvedMedia | null> {
+  for (const resolver of localResolvers) {
+    const post = await resolver.resolve(input).catch(() => null);
+    if (post && (post.videoBase64 || post.caption)) return post;
   }
-
-  async resolve(input: { url: string; platform: SupportedPlatform; cookie?: string; env?: any }): Promise<ResolvedMedia | null> {
-    for (const resolver of this.resolvers) {
-      if (resolver.canHandle(input.platform)) {
-        try {
-          const res = await resolver.resolve(input);
-          if (
-            res &&
-            (res.videoBuffer ||
-              res.directVideoUrl ||
-              res.recipeWebsiteData ||
-              res.coverImageBase64 ||
-              (res.caption && res.caption.length > 5))
-          ) {
-            return res;
-          }
-        } catch {
-          // Continue to next resolver
-        }
-      }
-    }
-    return null;
+  try {
+    if (input.platform === "tiktok") return await readTikTok(input.url);
+    if (input.platform === "instagram") return await readInstagram(input.url);
+  } catch (e: any) {
+    console.warn(`Couldn't read the ${input.platform} post:`, e?.message || e);
   }
+  return null;
 }

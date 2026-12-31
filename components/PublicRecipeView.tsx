@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Recipe, Ingredient, Instruction } from '../types';
-import { formatFraction } from '../utils/format';
+import { describeTimes, formatFraction, formatTime } from '../utils/format';
 import { toListItem } from '../utils/shopping';
 import { User, ExternalLink, CookingPot, Lightbulb, Clock, Play, Share, Check, ShoppingCart, Copy, Link as LinkIcon, X, FileText, ArrowLeft, UtensilsCrossed } from 'lucide-react';
 import CookMode from './CookMode';
@@ -111,7 +111,7 @@ const PublicRecipeView: React.FC<PublicRecipeViewProps> = ({ recipeId, recipe: l
     const getRecipeText = () => {
         if (!recipe) return '';
         let text = `${recipe.name}\n\n`;
-        text += `Prep: ${recipe.prepTime}m | Cook: ${recipe.cookTime}m | Servings: ${recipe.servings}\n\n`;
+        if (describeTimes(recipe)) text += `${describeTimes(recipe)}\n\n`;
         
         text += `INGREDIENTS:\n`;
         groupedIngredients.forEach(group => {
@@ -289,21 +289,21 @@ const PublicRecipeView: React.FC<PublicRecipeViewProps> = ({ recipeId, recipe: l
                     <div className="flex flex-col md:flex-row gap-6 justify-between items-start md:items-center">
                         <div className="flex flex-wrap gap-3 w-full md:w-auto">
                             <div className="flex min-w-[90px] flex-1 md:flex-none flex-col gap-1 rounded-xl border border-border-thin dark:border-border-dark bg-white dark:bg-card-dark p-3 items-center text-center shadow-sm">
-                                <p className="text-text-main dark:text-white text-xl font-bold leading-tight">{recipe.prepTime}m</p>
+                                <p className="text-text-main dark:text-white text-xl font-bold leading-tight">{formatTime(recipe.prepTime)}</p>
                                 <div className="flex items-center gap-1 text-text-secondary">
                                     <Clock size={16} />
                                     <p className="text-xs font-medium uppercase tracking-wide">Prep</p>
                                 </div>
                             </div>
                             <div className="flex min-w-[90px] flex-1 md:flex-none flex-col gap-1 rounded-xl border border-border-thin dark:border-border-dark bg-white dark:bg-card-dark p-3 items-center text-center shadow-sm">
-                                <p className="text-text-main dark:text-white text-xl font-bold leading-tight">{recipe.cookTime}m</p>
+                                <p className="text-text-main dark:text-white text-xl font-bold leading-tight">{formatTime(recipe.cookTime)}</p>
                                 <div className="flex items-center gap-1 text-text-secondary">
                                     <CookingPot size={16} />
                                     <p className="text-xs font-medium uppercase tracking-wide">Cook</p>
                                 </div>
                             </div>
                             <div className="flex min-w-[90px] flex-1 md:flex-none flex-col gap-1 rounded-xl border border-border-thin dark:border-border-dark bg-white dark:bg-card-dark p-3 items-center text-center shadow-sm">
-                                <p className="text-text-main dark:text-white text-xl font-bold leading-tight">{recipe.servings}</p>
+                                <p className="text-text-main dark:text-white text-xl font-bold leading-tight">{originalServings}</p>
                                 <div className="flex items-center gap-1 text-text-secondary">
                                     <UtensilsCrossed size={16} />
                                     <p className="text-xs font-medium uppercase tracking-wide">Yield</p>

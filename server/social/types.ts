@@ -1,95 +1,56 @@
 import type { Recipe } from "../../types";
+import type { AIKeys } from "../aiProviders";
+import type { Basis, Evidence } from "./recipeReader";
 
-export type SupportedPlatform = 'youtube' | 'instagram' | 'tiktok' | 'web';
+export type SupportedPlatform = "youtube" | "instagram" | "tiktok" | "web";
 
 export interface NormalizedSocialPost {
   platform: SupportedPlatform;
   sourceId: string;
-  sourceKey: string; // e.g. "youtube:VIDEO_ID", "instagram:POST_ID", "tiktok:VIDEO_ID", "web:HASH"
-  originalUrl: string;
+  sourceKey: string; // e.g. "youtube:VIDEO_ID", "instagram:POST_ID", "web:HASH"
   canonicalUrl: string;
 }
 
-export type ExtractionMethod =
-  | 'd1_cache'
-  | 'youtube_direct_gemini'
-  | 'caption_text_gemini'
-  | 'web_schema_gemini'
-  | 'resolved_video_gemini'
-  | 'culinary_reconstruction'
-  | 'manual_upload';
-
-export interface SocialExtractionResult {
-  platform: SupportedPlatform;
-  sourceId: string;
-  sourceUrl: string;
-  sourceKey: string;
-  title: string;
-  creator?: string;
+// What the app gets back, for links as well as for clips, photos and pasted text
+export interface ImportResult {
   hasRecipe: boolean;
-  recipe?: Partial<Recipe> | null;
-  confidence: 'high' | 'medium' | 'low' | 'none';
-  evidenceSummary: string;
-  missingDetails: string[];
-  extractionMethod: ExtractionMethod;
-  cached: boolean;
-  model: string;
-  rejectionReason?: string | null;
-  videoStreamBlocked?: boolean;
+  recipe: Partial<Recipe> | null;
+  basis?: Basis; // What the recipe was copied from. A page or text was checked word for word.
+  missingDetails: string[]; // What the source doesn't say
+  leftOut: number; // Lines the AI added that weren't in the source
+  evidence: Record<string, Evidence>; // Where each ingredient and step stands in the source, by ID
+  rejectionReason?: string; // Why there's no recipe, and what to do instead
+  needsClip?: boolean; // The recipe may be in the video, which the server couldn't watch
   thumbnailUrl?: string;
-  image?: string;
+  detectedSource?: string; // "Instagram"
+  sourceUrl?: string;
+  cached?: boolean;
 }
 
 export interface ExtractionContext {
   env?: any;
-  apiKey?: string;
+  keys: AIKeys; // The person's own
   instagramCookie?: string;
-  requestId?: string;
 }
 
 export interface SocialMediaProvider {
   platform: SupportedPlatform;
   canHandle(url: string): boolean;
   normalize(url: string): Promise<NormalizedSocialPost>;
-  extract(post: NormalizedSocialPost, ctx: ExtractionContext): Promise<SocialExtractionResult>;
+  extract(post: NormalizedSocialPost, ctx: ExtractionContext): Promise<ImportResult>;
 }
 
 export interface ResolvedMedia {
-  platform: SupportedPlatform;
-  sourceId: string;
-  directVideoUrl?: string;
-  audioUrl?: string;
-  caption?: string;
-  description?: string;
+  caption: string;
   title?: string;
   creator?: string;
   thumbnailUrl?: string;
   mimeType?: string;
-  videoBuffer?: Buffer;
-  coverImageBase64?: string;
+  videoBase64?: string;
   keyframesBase64?: string[];
-  recipeWebsiteUrl?: string;
-  recipeWebsiteData?: {
-    url?: string;
-    name?: string;
-    description?: string;
-    author?: string;
-    prepTime?: string | number;
-    cookTime?: string | number;
-    totalTime?: string | number;
-    recipeYield?: string | number;
-    ingredients?: string[];
-    instructions?: any[];
-    image?: string;
-    pageText?: string;
-    isSchemaOrg?: boolean;
-  };
-  expiresAt?: number;
-  resolverUsed: string;
 }
 
 export interface MediaResolver {
   name: string;
-  canHandle(platform: SupportedPlatform): boolean;
-  resolve(input: { url: string; platform: SupportedPlatform; cookie?: string; env?: any }): Promise<ResolvedMedia | null>;
+  resolve(input: { url: string; platform: SupportedPlatform; cookie?: string }): Promise<ResolvedMedia | null>;
 }

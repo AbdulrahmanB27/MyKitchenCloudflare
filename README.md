@@ -57,23 +57,24 @@ A few decisions behind it:
 
 ## The AI features
 
-They're off until someone switches on "AI Assistant" in Settings: importing from videos and clips, reading a fridge photo, meal ideas, and tidying the shopping list.
+They're off until someone adds their own AI key in Settings: importing from captions and videos, reading a fridge photo, meal ideas, and tidying the shopping list. Gemini's free key covers all of them. OpenAI and Claude work too, but can't watch videos.
 
-They need a Gemini key, in one of two ways:
+The key stays on the person's device and is sent along with their own requests. The site has no key of its own, so there is nothing to set up in Cloudflare. Never put a key in the code, because this repository is public.
 
-- **For everyone on the site:** add a secret named `GEMINI_API_KEY` to the Worker, in Cloudflare's dashboard under Settings, Variables and Secrets, or with `npx wrangler secret put GEMINI_API_KEY`. Each person can then make 10 requests a minute with it.
-- **For one person:** their own key in Settings. It stays on their device and is sent along with their requests.
-
-Never put a key in the code, because this repository is public. Two more secrets are optional: `OPENAI_API_KEY`, for people who pick OpenAI, and `SUPADATA_API_KEY`, which reads more Instagram and TikTok posts.
+Imports hold only what the source says. The server checks each ingredient and step against the original words, leaves out what isn't there, and says what's missing. See [RECIPE_AGENT_RULES.md](RECIPE_AGENT_RULES.md).
 
 What works where:
 
 | | Live site (Cloudflare) | `npm run dev` with Python and yt-dlp |
 | --- | --- | --- |
-| Recipe websites | Yes, most without a key | Yes |
+| Recipe websites | Yes, most without a key | Yes, most without a key |
 | YouTube | Yes, Gemini watches the video | Yes |
 | Instagram and TikTok | From the caption, or a recipe website it links to | Also from the video itself |
 | Uploaded clips | Up to 20 MB | Up to 20 MB |
+
+## Work on it in Google AI Studio
+
+Import this repository in AI Studio with "Import from GitHub". Its GitHub tab then pulls from and pushes to `main`, and each push goes live. [AGENTS.md](AGENTS.md) tells its agent what to keep in mind. Pull before you start, so both sides have the same code.
 
 ## Run it on your computer
 

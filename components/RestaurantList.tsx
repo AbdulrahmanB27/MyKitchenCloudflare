@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Restaurant, VoteSession, Vote } from '../types';
 import * as db from '../services/db';
-import { Search, Plus, Star, UtensilsCrossed, ThumbsUp, ThumbsDown, Loader, ArrowRight, Clock, BadgeCheck, Heart, Trash2, X, RotateCcw, CheckCircle, MapPin, ExternalLink, Image as ImageIcon, Upload, Lock, Users, ChevronDown, Play, WifiOff, BarChart3, Trophy, Check, ChefHat } from 'lucide-react';
+import { Search, Plus, Star, UtensilsCrossed, ThumbsUp, ThumbsDown, Loader, ArrowRight, Clock, BadgeCheck, Heart, Trash2, X, RotateCcw, CheckCircle, MapPin, ExternalLink, Image as ImageIcon, Upload, Lock, Users, ChevronDown, Play, WifiOff, BarChart3, Trophy, Check, ChefHat, ArrowLeft, Menu } from 'lucide-react';
 import Checkbox from './Checkbox';
 import AuthModal from './AuthModal';
 import DeleteConfirmationModal from './DeleteConfirmationModal';
@@ -862,8 +862,8 @@ const RestaurantList: React.FC<RestaurantListProps> = ({ onOpenMenu, showToast, 
         return (
             <div className="flex-1 flex flex-col items-center justify-center p-8 bg-bg-white dark:bg-bg-dark animate-in fade-in">
                 <div className="w-full max-w-sm space-y-6 text-center">
-                    <button onClick={() => setJoinView(false)} className="absolute top-4 left-4 p-2 rounded-full hover:bg-bg-subtle dark:hover:bg-white/10 text-text-secondary">
-                        <span className="material-symbols-outlined">arrow_back</span>
+                    <button onClick={() => setJoinView(false)} className="absolute top-4 left-4 p-2 rounded-full hover:bg-bg-subtle dark:hover:bg-white/10 text-text-secondary" data-tooltip="Go Back">
+                        <ArrowLeft size={20} />
                     </button>
                     <h2 className="text-2xl font-bold font-display text-text-main dark:text-white">Join Session</h2>
                     <input 
@@ -891,8 +891,8 @@ const RestaurantList: React.FC<RestaurantListProps> = ({ onOpenMenu, showToast, 
                     <div className="flex items-center justify-between h-16 gap-3">
                         <div className="flex items-center gap-3 shrink-0">
                             {onOpenMenu && (
-                                <button onClick={onOpenMenu} className="p-2 -ml-2 rounded-full hover:bg-bg-subtle dark:hover:bg-white/10 text-text-secondary">
-                                    <span className="material-symbols-outlined">menu</span>
+                                <button onClick={onOpenMenu} className="p-2 -ml-2 rounded-full hover:bg-bg-subtle dark:hover:bg-white/10 text-text-secondary" data-tooltip="Open Menu">
+                                    <Menu size={22} />
                                 </button>
                             )}
                         </div>
@@ -916,7 +916,7 @@ const RestaurantList: React.FC<RestaurantListProps> = ({ onOpenMenu, showToast, 
                         <div className="flex items-center gap-2 shrink-0">
                             {view === 'list' && (
                                 <>
-                                    <button onClick={() => setJoinView(true)} className="p-2 rounded-full hover:bg-bg-subtle dark:hover:bg-white/10 text-text-secondary" title="Join Code">
+                                    <button onClick={() => setJoinView(true)} className="p-2 rounded-full hover:bg-bg-subtle dark:hover:bg-white/10 text-text-secondary" data-tooltip="Join Code">
                                         <Users size={20} />
                                     </button>
                                 </>
@@ -1265,14 +1265,14 @@ const RestaurantList: React.FC<RestaurantListProps> = ({ onOpenMenu, showToast, 
                     <button 
                         onClick={() => setView('decide')}
                         className="size-16 bg-white dark:bg-card-dark text-forest-green dark:text-accent-herb rounded-full shadow-xl flex items-center justify-center hover:scale-105 transition-all duration-300 group"
-                        title="Help us Decide"
+                        data-tooltip="Help us Decide"
                     >
                         <Play size={28} fill="currentColor" className="group-hover:scale-110 transition-transform" />
                     </button>
                     <button 
                         onClick={() => openForm()}
                         className="size-16 bg-forest-green dark:bg-accent-herb text-white rounded-full shadow-xl flex items-center justify-center hover:bg-forest-green/90 dark:hover:bg-herb-hover hover:scale-105 transition-all duration-300 group"
-                        title="Add Restaurant"
+                        data-tooltip="Add Restaurant"
                     >
                         <Plus size={32} className="group-hover:rotate-90 transition-transform duration-300" />
                     </button>

@@ -35,6 +35,19 @@ self.addEventListener('activate', (e) => {
 });
 
 self.addEventListener('fetch', (e) => {
+  // Only intercept GET requests - non-GET requests (POST, PUT, DELETE) must pass directly to network
+  if (e.request.method !== 'GET') {
+    return;
+  }
+
+  // Never intercept /api/ calls
+  try {
+    const url = new URL(e.request.url);
+    if (url.pathname.startsWith('/api/')) {
+      return;
+    }
+  } catch {}
+
   e.respondWith(
     caches.match(e.request, { ignoreSearch: true }).then((res) => {
       return res || fetch(e.request);

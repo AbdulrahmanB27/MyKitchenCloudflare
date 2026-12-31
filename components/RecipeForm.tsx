@@ -1,9 +1,10 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { Recipe, Instruction, Ingredient } from '../types';
-import { X, Plus, Save, Trash2, Upload, Clipboard, Image as ImageIcon, Lightbulb, Clock, RefreshCw, Users, Loader, CookingPot, AlertCircle, ArrowRightLeft, Scale, Activity, Link as LinkIcon, User, Lock, ChevronDown, Copy, Check, GripVertical, Camera } from 'lucide-react';
+import { X, Plus, Save, Trash2, Upload, Clipboard, Image as ImageIcon, Lightbulb, Clock, RefreshCw, Users, Loader, CookingPot, AlertCircle, ArrowRightLeft, Scale, Activity, Link as LinkIcon, User, Lock, ChevronDown, Copy, Check, GripVertical, Camera, Sparkles } from 'lucide-react';
 import { v4 as uuidv4 } from 'uuid';
 import * as db from '../services/db';
+import { extractRecipeFromSocialVideo } from '../services/ai';
 import { sanitize, isNotEmpty, isValidUrl } from '../utils/validation';
 import Checkbox from './Checkbox';
 import { DragDropContext, Droppable, Draggable, DropResult } from '@hello-pangea/dnd';
@@ -96,6 +97,8 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
   // JSON Import State
   const [showJsonModal, setShowJsonModal] = useState(false);
   const [jsonText, setJsonText] = useState('');
+  const [importUrlInput, setImportUrlInput] = useState('');
+  const [isImportingUrl, setIsImportingUrl] = useState(false);
 
   // Text Area State for Array fields
   const [rawTags, setRawTags] = useState('');
@@ -265,7 +268,8 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
                   ingredients: ings.map(i => ({
                       ...i, 
                       id: i.id || uuidv4(),
-                      amount: formatAmount(i.amount),
+                      item: i.item || (i as any).name || '',
+                      amount: formatAmount(i.amount ?? (i as any).quantity),
                       secondaryAmount: i.secondaryAmount ? formatAmount(i.secondaryAmount) : undefined
                   })) 
               });
@@ -279,7 +283,8 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
                   ingredients: comp.ingredients.map(i => ({
                       ...i, 
                       id: i.id || uuidv4(),
-                      amount: formatAmount(i.amount),
+                      item: i.item || (i as any).name || '',
+                      amount: formatAmount(i.amount ?? (i as any).quantity),
                       secondaryAmount: i.secondaryAmount ? formatAmount(i.secondaryAmount) : undefined
                   })) 
               });
@@ -989,6 +994,37 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
       setJsonText('');
   };
 
+  const handleUrlImport = async () => {
+      const url = importUrlInput.trim();
+      if (!url || !isValidUrl(url)) {
+          showToast("Please enter a valid recipe website or video URL (https://...)", 'error');
+          return;
+      }
+      setIsImportingUrl(true);
+      try {
+          const settings = await db.getSettings();
+          const res = await extractRecipeFromSocialVideo({ url }, settings);
+          if (res.hasRecipe === false || !res.recipe) {
+              showToast(res.rejectionReason || "Could not extract a recipe from this URL.", 'error');
+              return;
+          }
+          const importedRecipe: Recipe = {
+              ...formData,
+              ...res.recipe,
+              name: res.recipe.name || res.title || formData.name || 'Imported Recipe',
+              image: res.recipe.image || res.thumbnailUrl || res.image || formData.image || '',
+              source: res.recipe.source || { name: res.detectedSource || 'Website', url },
+          } as Recipe;
+          loadRecipeData(importedRecipe);
+          setImportUrlInput('');
+          showToast(`Imported "${importedRecipe.name}"! Review details and click Save.`, 'success');
+      } catch (err: any) {
+          showToast(err.message || "Failed to import recipe from URL.", 'error');
+      } finally {
+          setIsImportingUrl(false);
+      }
+  };
+
   // Block Logic Helpers (Simplified for brevity)
   const addIngredientBlock = () => setIngredientBlocks(prev => [...prev, { id: uuidv4(), name: 'New Group', ingredients: [{ id: uuidv4(), amount: '', unit: '', item: '' }] }]);
   const removeIngredientBlock = (blockId: string) => setIngredientBlocks(prev => prev.filter(b => b.id !== blockId));
@@ -1094,16 +1130,13 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
               {/* Mobile-only icons in header */}
               <div className="flex items-center gap-1 sm:hidden">
                   {!initialData && (
-                      <>
-                        <button type="button" onClick={handleImportClick} className="p-2 text-text-secondary hover:text-forest-green dark:hover:text-accent-herb transition-colors" title="Upload JSON File"><Upload size={20} /></button>
-                        <button type="button" onClick={() => setShowJsonModal(true)} className="p-2 text-text-secondary hover:text-forest-green dark:hover:text-accent-herb transition-colors" title="Paste JSON Text"><Clipboard size={20} /></button>
-                      </>
+                      <button type="button" onClick={handleImportClick} className="p-2 text-text-secondary hover:text-forest-green dark:hover:text-accent-herb transition-colors" data-tooltip="Upload JSON File"><Upload size={20} /></button>
                   )}
                   {initialData?.id && onDelete && (
-                      <button type="button" onClick={() => onDelete(initialData.id)} className="p-2 text-red-500 hover:text-red-600 transition-colors" title="Delete Recipe"><Trash2 size={20} /></button>
+                      <button type="button" onClick={() => onDelete(initialData.id)} className="p-2 text-red-500 hover:text-red-600 transition-colors" data-tooltip="Delete Recipe"><Trash2 size={20} /></button>
                   )}
                   {initialData && (
-                      <button type="button" onClick={handleCopyJson} className="p-2 text-text-secondary hover:text-forest-green dark:hover:text-accent-herb transition-colors" title="Copy Recipe JSON"><Copy size={20} /></button>
+                      <button type="button" onClick={handleCopyJson} className="p-2 text-text-secondary hover:text-forest-green dark:hover:text-accent-herb transition-colors" data-tooltip="Copy Recipe JSON"><Copy size={20} /></button>
                   )}
               </div>
               <button type="button" onClick={onClose} className="p-2 hover:bg-bg-subtle dark:hover:bg-white/10 rounded-full transition-colors"><X size={20} className="text-text-secondary" /></button>
@@ -1124,6 +1157,39 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
         )}
 
         <div className="flex-1 overflow-y-auto overflow-x-hidden p-4 md:p-6 space-y-8 custom-scrollbar">
+          {!initialData && (
+            <div className="p-4 rounded-xl bg-forest-green/5 dark:bg-accent-herb/10 border border-forest-green/20 dark:border-accent-herb/20 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+              <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-forest-green dark:text-accent-herb shrink-0">
+                <Sparkles size={16} />
+                <span>Import from Website or Video:</span>
+              </div>
+              <div className="flex-1 flex items-center gap-2">
+                <input
+                  type="url"
+                  value={importUrlInput}
+                  onChange={e => setImportUrlInput(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleUrlImport();
+                    }
+                  }}
+                  placeholder="Paste any recipe website URL, YouTube, Instagram Reel, or TikTok link..."
+                  className="flex-1 px-3 py-2 rounded-lg border border-border-thin dark:border-border-dark bg-white dark:bg-card-dark text-xs sm:text-sm text-text-main dark:text-white outline-none focus:ring-2 focus:ring-forest-green"
+                  disabled={isImportingUrl}
+                />
+                <button
+                  type="button"
+                  onClick={handleUrlImport}
+                  disabled={isImportingUrl || !importUrlInput.trim()}
+                  className="px-4 py-2 rounded-lg bg-forest-green dark:bg-accent-herb text-white text-xs sm:text-sm font-bold flex items-center gap-1.5 disabled:opacity-50 hover:opacity-90 transition-opacity shrink-0"
+                >
+                  {isImportingUrl ? <Loader size={14} className="animate-spin" /> : <LinkIcon size={14} />}
+                  <span>{isImportingUrl ? 'Importing...' : 'Import URL'}</span>
+                </button>
+              </div>
+            </div>
+          )}
           <DragDropContext onDragEnd={onDragEnd}>
           {/* Basics */}
           <section className="space-y-4">
@@ -1339,11 +1405,11 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
 
                  <div className="flex gap-2">
                      <input type="text" value={formData.image || ''} onChange={e => handleChange('image', e.target.value)} className={INPUT_CLASS} placeholder="https://..." disabled={isUploading} />
-                     <label className={`p-2 border border-border-thin dark:border-border-dark rounded cursor-pointer transition-colors flex items-center justify-center ${isUploading ? 'bg-bg-subtle dark:bg-white/10 cursor-not-allowed' : 'hover:bg-bg-subtle dark:hover:bg-white/5 bg-white dark:bg-card-dark'}`} title="Upload Image">
+                     <label className={`p-2 border border-border-thin dark:border-border-dark rounded cursor-pointer transition-colors flex items-center justify-center ${isUploading ? 'bg-bg-subtle dark:bg-white/10 cursor-not-allowed' : 'hover:bg-bg-subtle dark:hover:bg-white/5 bg-white dark:bg-card-dark'}`} data-tooltip="Upload Image">
                          <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" disabled={isUploading} />
                          {isUploading ? <Loader className="animate-spin text-forest-green dark:text-accent-herb" size={20} /> : <Upload size={20} className="text-forest-green dark:text-accent-herb" />}
                      </label>
-                     <label className={`p-2 border border-border-thin dark:border-border-dark rounded cursor-pointer transition-colors flex items-center justify-center ${isUploading ? 'bg-bg-subtle dark:bg-white/10 cursor-not-allowed' : 'hover:bg-bg-subtle dark:hover:bg-white/5 bg-white dark:bg-card-dark'}`} title="Take Photo">
+                     <label className={`p-2 border border-border-thin dark:border-border-dark rounded cursor-pointer transition-colors flex items-center justify-center ${isUploading ? 'bg-bg-subtle dark:bg-white/10 cursor-not-allowed' : 'hover:bg-bg-subtle dark:hover:bg-white/5 bg-white dark:bg-card-dark'}`} data-tooltip="Take Photo">
                          <input type="file" accept="image/*" capture="environment" onChange={handleImageUpload} className="hidden" disabled={isUploading} />
                          {isUploading ? <Loader className="animate-spin text-forest-green dark:text-accent-herb" size={20} /> : <Camera size={20} className="text-forest-green dark:text-accent-herb" />}
                      </label>
@@ -1400,10 +1466,10 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
                                                     <input type="text" placeholder="Unit" value={ing.unit || ''} onChange={e => updateIngredientInBlock(block.id, ing.id, 'unit', e.target.value)} className="w-20 p-2 rounded-md border border-border-thin dark:border-border-dark bg-bg-subtle dark:bg-card-dark/50 focus:ring-2 focus:ring-forest-green dark:focus:ring-accent-herb focus:outline-none text-sm text-text-main dark:text-white" />
                                                 </div>
                                                 <div className="flex gap-1 items-center justify-end sm:justify-start pl-2 border-l border-border-thin dark:border-border-dark ml-2">
-                                                      <button type="button" onClick={() => toggleIngredientOptional(block.id, ing.id)} className={`p-1.5 rounded transition-colors ${ing.optional ? 'text-blue-500 bg-blue-50 dark:bg-blue-900/20' : 'text-gray-400 hover:text-blue-400'}`} title="Toggle Optional"><AlertCircle size={16} /></button>
-                                                      <button type="button" onClick={() => toggleIngredientSecondary(block.id, ing.id)} className={`p-1.5 rounded transition-colors ${ing.secondaryAmount !== undefined ? 'text-purple-500 bg-purple-50 dark:bg-purple-900/20' : 'text-gray-400 hover:text-purple-400'}`} title="Add Secondary Measurement"><Scale size={16} /></button>
-                                                      <button type="button" onClick={() => toggleIngredientSub(block.id, ing.id)} className={`p-1.5 rounded transition-colors ${ing.substitution !== undefined ? 'text-orange-500 bg-orange-50 dark:bg-orange-900/20' : 'text-gray-400 hover:text-orange-400'}`} title="Add Substitution"><ArrowRightLeft size={16} /></button>
-                                                      <button type="button" onClick={() => removeIngredientFromBlock(block.id, ing.id)} className="text-red-400 p-1.5 hover:bg-red-50 dark:hover:bg-red-900/10 rounded" title="Delete Ingredient"><Trash2 size={16} /></button>
+                                                      <button type="button" onClick={() => toggleIngredientOptional(block.id, ing.id)} className={`p-1.5 rounded transition-colors ${ing.optional ? 'text-blue-500 bg-blue-50 dark:bg-blue-900/20' : 'text-gray-400 hover:text-blue-400'}`} data-tooltip="Toggle Optional"><AlertCircle size={16} /></button>
+                                                      <button type="button" onClick={() => toggleIngredientSecondary(block.id, ing.id)} className={`p-1.5 rounded transition-colors ${ing.secondaryAmount !== undefined ? 'text-purple-500 bg-purple-50 dark:bg-purple-900/20' : 'text-gray-400 hover:text-purple-400'}`} data-tooltip="Add Secondary Measurement"><Scale size={16} /></button>
+                                                      <button type="button" onClick={() => toggleIngredientSub(block.id, ing.id)} className={`p-1.5 rounded transition-colors ${ing.substitution !== undefined ? 'text-orange-500 bg-orange-50 dark:bg-orange-900/20' : 'text-gray-400 hover:text-orange-400'}`} data-tooltip="Add Substitution"><ArrowRightLeft size={16} /></button>
+                                                      <button type="button" onClick={() => removeIngredientFromBlock(block.id, ing.id)} className="text-red-400 p-1.5 hover:bg-red-50 dark:hover:bg-red-900/10 rounded" data-tooltip="Delete Ingredient"><Trash2 size={16} /></button>
                                                 </div>
                                             </div>
                                         </div>
@@ -1490,10 +1556,10 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
                                           <div className="flex gap-2 items-center">
                                              <input type="text" value={step.title || ''} onChange={e => updateStepInBlock(block.id, step.id, 'title', e.target.value)} placeholder="Title (Opt)" className="w-full p-1.5 rounded-md border border-border-thin dark:border-border-dark bg-bg-subtle dark:bg-card-dark/50 focus:ring-2 focus:ring-forest-green dark:focus:ring-accent-herb focus:outline-none text-sm font-bold text-text-main dark:text-white" />
                                              <div className="flex gap-1 shrink-0">
-                                                 <button type="button" onClick={() => toggleStepTimer(block.id, step.id)} className={`p-1.5 rounded transition-colors ${step.timer !== undefined ? 'text-forest-green dark:text-accent-herb bg-forest-green/10 dark:bg-accent-herb/20' : 'text-gray-300 hover:text-forest-green dark:hover:text-accent-herb'}`} title="Add Timer"><Clock size={16}/></button>
-                                                 <button type="button" onClick={() => toggleStepTip(block.id, step.id)} className={`p-1.5 rounded transition-colors ${step.tip !== undefined ? 'text-yellow-500 bg-yellow-50 dark:bg-yellow-900/20' : 'text-gray-300 hover:text-yellow-400'}`} title="Add Tip"><Lightbulb size={16}/></button>
-                                                 <button type="button" onClick={() => toggleStepImage(block.id, step.id)} className={`p-1.5 rounded transition-colors ${step.image !== undefined ? 'text-purple-500 bg-purple-50 dark:bg-purple-900/20' : 'text-gray-300 hover:text-purple-400'}`} title="Add Image"><ImageIcon size={16}/></button>
-                                                 <button type="button" onClick={() => toggleStepOptional(block.id, step.id)} className={`p-1.5 rounded transition-colors ${step.optional ? 'text-blue-500 bg-blue-50 dark:bg-blue-900/20' : 'text-gray-300 hover:text-blue-400'}`} title="Toggle Optional"><AlertCircle size={16}/></button>
+                                                 <button type="button" onClick={() => toggleStepTimer(block.id, step.id)} className={`p-1.5 rounded transition-colors ${step.timer !== undefined ? 'text-forest-green dark:text-accent-herb bg-forest-green/10 dark:bg-accent-herb/20' : 'text-gray-300 hover:text-forest-green dark:hover:text-accent-herb'}`} data-tooltip="Add Timer"><Clock size={16}/></button>
+                                                 <button type="button" onClick={() => toggleStepTip(block.id, step.id)} className={`p-1.5 rounded transition-colors ${step.tip !== undefined ? 'text-yellow-500 bg-yellow-50 dark:bg-yellow-900/20' : 'text-gray-300 hover:text-yellow-400'}`} data-tooltip="Add Tip"><Lightbulb size={16}/></button>
+                                                 <button type="button" onClick={() => toggleStepImage(block.id, step.id)} className={`p-1.5 rounded transition-colors ${step.image !== undefined ? 'text-purple-500 bg-purple-50 dark:bg-purple-900/20' : 'text-gray-300 hover:text-purple-400'}`} data-tooltip="Add Image"><ImageIcon size={16}/></button>
+                                                 <button type="button" onClick={() => toggleStepOptional(block.id, step.id)} className={`p-1.5 rounded transition-colors ${step.optional ? 'text-blue-500 bg-blue-50 dark:bg-blue-900/20' : 'text-gray-300 hover:text-blue-400'}`} data-tooltip="Toggle Optional"><AlertCircle size={16}/></button>
                                                  <button type="button" onClick={() => removeStepFromBlock(block.id, step.id)} className="text-red-400 p-1.5 hover:bg-red-50 dark:hover:bg-red-900/10 rounded transition-colors"><Trash2 size={16}/></button>
                                              </div>
                                           </div>
@@ -1521,11 +1587,11 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
                                                  <div className="flex flex-col gap-2 w-full">
                                                      <div className="flex items-center gap-2 flex-1 min-w-0">
                                                          <input type="text" value={step.image} onChange={e => updateStepInBlock(block.id, step.id, 'image', e.target.value)} placeholder="Image URL..." className="w-full p-1.5 rounded border border-purple-200 bg-purple-50 dark:bg-purple-900/10 dark:border-purple-900/30 focus:border-purple-400 text-xs text-text-main dark:text-white" disabled={isUploading} />
-                                                         <label className={`p-1.5 border border-purple-200 dark:border-purple-900/30 rounded cursor-pointer transition-colors flex items-center justify-center ${isUploading ? 'bg-purple-100 dark:bg-purple-900/20 cursor-not-allowed' : 'hover:bg-purple-100 dark:hover:bg-purple-900/20 bg-purple-50 dark:bg-purple-900/10'}`} title="Upload Image">
+                                                         <label className={`p-1.5 border border-purple-200 dark:border-purple-900/30 rounded cursor-pointer transition-colors flex items-center justify-center ${isUploading ? 'bg-purple-100 dark:bg-purple-900/20 cursor-not-allowed' : 'hover:bg-purple-100 dark:hover:bg-purple-900/20 bg-purple-50 dark:bg-purple-900/10'}`} data-tooltip="Upload Image">
                                                              <input type="file" accept="image/*" onChange={(e) => handleStepImageUpload(e, block.id, step.id)} className="hidden" disabled={isUploading} />
                                                              {isUploading ? <Loader className="animate-spin text-purple-500 dark:text-purple-400" size={16} /> : <Upload size={16} className="text-purple-500 dark:text-purple-400" />}
                                                          </label>
-                                                         <label className={`p-1.5 border border-purple-200 dark:border-purple-900/30 rounded cursor-pointer transition-colors flex items-center justify-center ${isUploading ? 'bg-purple-100 dark:bg-purple-900/20 cursor-not-allowed' : 'hover:bg-purple-100 dark:hover:bg-purple-900/20 bg-purple-50 dark:bg-purple-900/10'}`} title="Take Photo">
+                                                         <label className={`p-1.5 border border-purple-200 dark:border-purple-900/30 rounded cursor-pointer transition-colors flex items-center justify-center ${isUploading ? 'bg-purple-100 dark:bg-purple-900/20 cursor-not-allowed' : 'hover:bg-purple-100 dark:hover:bg-purple-900/20 bg-purple-50 dark:bg-purple-900/10'}`} data-tooltip="Take Photo">
                                                              <input type="file" accept="image/*" capture="environment" onChange={(e) => handleStepImageUpload(e, block.id, step.id)} className="hidden" disabled={isUploading} />
                                                              {isUploading ? <Loader className="animate-spin text-purple-500 dark:text-purple-400" size={16} /> : <Camera size={16} className="text-purple-500 dark:text-purple-400" />}
                                                          </label>
@@ -1608,16 +1674,13 @@ const RecipeForm: React.FC<RecipeFormProps> = ({ initialData, mergedSiblings = [
           {/* Desktop-only icons in footer (bottom left) */}
           <div className="hidden sm:flex items-center gap-2">
               {!initialData && (
-                  <>
-                    <button type="button" onClick={handleImportClick} className="p-2 text-text-secondary hover:text-forest-green dark:hover:text-accent-herb transition-colors" title="Upload JSON File"><Upload size={20} /></button>
-                    <button type="button" onClick={() => setShowJsonModal(true)} className="p-2 text-text-secondary hover:text-forest-green dark:hover:text-accent-herb transition-colors" title="Paste JSON Text"><Clipboard size={20} /></button>
-                  </>
+                  <button type="button" onClick={handleImportClick} className="p-2 text-text-secondary hover:text-forest-green dark:hover:text-accent-herb transition-colors" data-tooltip="Upload JSON File"><Upload size={20} /></button>
               )}
               {initialData?.id && onDelete && (
-                  <button type="button" onClick={() => onDelete(initialData.id)} className="p-2 text-red-500 hover:text-red-600 transition-colors" title="Delete Recipe"><Trash2 size={20} /></button>
+                  <button type="button" onClick={() => onDelete(initialData.id)} className="p-2 text-red-500 hover:text-red-600 transition-colors" data-tooltip="Delete Recipe"><Trash2 size={20} /></button>
               )}
               {initialData && (
-                  <button type="button" onClick={handleCopyJson} className="p-2 text-text-secondary hover:text-forest-green dark:hover:text-accent-herb transition-colors" title="Copy Recipe JSON"><Copy size={20} /></button>
+                  <button type="button" onClick={handleCopyJson} className="p-2 text-text-secondary hover:text-forest-green dark:hover:text-accent-herb transition-colors" data-tooltip="Copy Recipe JSON"><Copy size={20} /></button>
               )}
           </div>
 

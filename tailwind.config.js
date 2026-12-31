@@ -38,8 +38,8 @@ export default {
         "herb-light": "#dcfce7",
       },
       fontFamily: {
-        "sans": ["Inter", "sans-serif"],
-        "display": ["Inter", "sans-serif"],
+        "sans": ["Inter", "-apple-system", "BlinkMacSystemFont", "Segoe UI", "Roboto", "Helvetica Neue", "Arial", "sans-serif"],
+        "display": ["Inter", "-apple-system", "BlinkMacSystemFont", "Segoe UI", "Roboto", "Helvetica Neue", "Arial", "sans-serif"],
         "script": ["Dancing Script", "cursive"],
       },
       boxShadow: {

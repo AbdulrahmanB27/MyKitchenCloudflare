@@ -4,7 +4,7 @@ import { Recipe, MealPlan, Ingredient } from '../types';
 import { sanitize } from '../utils/validation';
 import * as db from '../services/db';
 import { v4 as uuidv4 } from 'uuid';
-import { ChevronLeft, ChevronRight, Plus, Calendar, Search, Trash2, ShoppingCart } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Plus, Calendar, Search, Trash2, ShoppingCart, Menu, Clock, X } from 'lucide-react';
 
 interface MealPlannerProps {
   onOpenMenu: () => void;
@@ -166,8 +166,8 @@ const MealPlanner: React.FC<MealPlannerProps> = ({ onOpenMenu, allRecipes, showT
             {/* Header */}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                  <div className="flex items-center gap-4">
-                     <button onClick={onOpenMenu} className="md:hidden p-2 rounded-full hover:bg-bg-subtle dark:hover:bg-white/10">
-                         <span className="material-symbols-outlined">menu</span>
+                     <button onClick={onOpenMenu} className="md:hidden p-2 rounded-full hover:bg-bg-subtle dark:hover:bg-white/10 text-text-main dark:text-white" data-tooltip="Open Menu">
+                         <Menu size={22} />
                      </button>
                      <div>
                          <h1 className="text-2xl font-bold font-display text-text-main dark:text-white">Meal Calendar</h1>
@@ -176,14 +176,14 @@ const MealPlanner: React.FC<MealPlannerProps> = ({ onOpenMenu, allRecipes, showT
                  </div>
                  
                  <div className="flex items-center gap-2 bg-white dark:bg-card-dark p-1 rounded-lg border border-border-thin dark:border-border-dark shadow-sm">
-                     <button onClick={() => changeWeek(-1)} className="p-2 hover:bg-bg-subtle dark:hover:bg-white/10 rounded-md"><ChevronLeft size={20} /></button>
+                     <button onClick={() => changeWeek(-1)} className="p-2 hover:bg-bg-subtle dark:hover:bg-white/10 rounded-md" data-tooltip="Previous Week"><ChevronLeft size={20} /></button>
                      <span className="px-4 font-mono font-bold text-sm text-text-main dark:text-white">
                          {weekDays[0].toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} - {weekDays[6].toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
                      </span>
-                     <button onClick={() => changeWeek(1)} className="p-2 hover:bg-bg-subtle dark:hover:bg-white/10 rounded-md"><ChevronRight size={20} /></button>
+                     <button onClick={() => changeWeek(1)} className="p-2 hover:bg-bg-subtle dark:hover:bg-white/10 rounded-md" data-tooltip="Next Week"><ChevronRight size={20} /></button>
                  </div>
 
-                 <button onClick={addToShoppingList} className="btn-secondary flex items-center gap-2">
+                 <button onClick={addToShoppingList} className="btn-secondary flex items-center gap-2" data-tooltip="Add this week to Shopping List">
                      <ShoppingCart size={16} /> Add Week to List
                  </button>
             </div>
@@ -217,7 +217,7 @@ const MealPlanner: React.FC<MealPlannerProps> = ({ onOpenMenu, allRecipes, showT
                                                 </button>
                                                 <div className="text-sm font-bold text-text-main dark:text-white line-clamp-2 leading-tight mb-1">{recipe.name}</div>
                                                 <div className="flex items-center gap-1 text-[10px] text-text-secondary">
-                                                    <span className="material-symbols-outlined text-[10px]">timer</span>
+                                                    <Clock size={12} />
                                                     {(recipe.prepTime || 0) + (recipe.cookTime || 0)}m
                                                 </div>
                                             </div>
@@ -225,6 +225,7 @@ const MealPlanner: React.FC<MealPlannerProps> = ({ onOpenMenu, allRecipes, showT
                                             <button 
                                                 onClick={() => openPicker(dateStr, slot)}
                                                 className="p-3 rounded-lg border-2 border-dashed border-border-thin dark:border-border-dark hover:border-forest-green dark:hover:border-accent-herb hover:bg-forest-green/5 dark:hover:bg-accent-herb/5 text-text-secondary transition-all flex items-center justify-center gap-1 h-[60px]"
+                                                data-tooltip={`Add ${slot} recipe`}
                                             >
                                                 <Plus size={16} />
                                             </button>
@@ -245,7 +246,7 @@ const MealPlanner: React.FC<MealPlannerProps> = ({ onOpenMenu, allRecipes, showT
                 <div className="relative w-full max-w-lg bg-white dark:bg-card-dark rounded-2xl shadow-xl flex flex-col max-h-[80vh] border border-border-thin dark:border-border-dark">
                     <div className="p-4 border-b border-border-thin dark:border-border-dark flex justify-between items-center">
                         <h3 className="font-bold text-lg text-text-main dark:text-white">Select Meal</h3>
-                        <button onClick={() => setIsPickerOpen(false)} className="text-text-secondary hover:text-text-main dark:hover:text-white"><span className="material-symbols-outlined">close</span></button>
+                        <button onClick={() => setIsPickerOpen(false)} className="text-text-secondary hover:text-text-main dark:hover:text-white" data-tooltip="Close"><X size={20} /></button>
                     </div>
                     
                     <div className="p-4 border-b border-border-thin dark:border-border-dark">

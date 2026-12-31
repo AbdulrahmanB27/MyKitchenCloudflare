@@ -16,8 +16,8 @@ interface ExecutionContext {
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization",
+  "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+  "Access-Control-Allow-Headers": "Origin, X-Requested-With, Content-Type, Accept, Authorization, x-ai-provider, x-gemini-api-key, x-openai-api-key, x-claude-api-key",
 };
 
 function jsonResponse(data: any, status = 200) {
@@ -108,7 +108,9 @@ async function ensureSchema(env: Env) {
             env.DB.prepare(`CREATE TABLE IF NOT EXISTS votes (id TEXT PRIMARY KEY, session_id TEXT, restaurant_id TEXT, device_id TEXT, vote_value INTEGER, created_at INTEGER)`),
             env.DB.prepare(`CREATE TABLE IF NOT EXISTS recipe_share_links (token TEXT PRIMARY KEY, family_id TEXT, recipe_id TEXT, created_at INTEGER, revoked_at INTEGER)`),
             env.DB.prepare(`CREATE TABLE IF NOT EXISTS family_links (token TEXT PRIMARY KEY, family_id TEXT, type TEXT, created_at INTEGER, expires_at INTEGER)`),
-            env.DB.prepare(`CREATE TABLE IF NOT EXISTS images (key TEXT PRIMARY KEY, content_type TEXT, data BLOB, size INTEGER, created_at INTEGER)`)
+            env.DB.prepare(`CREATE TABLE IF NOT EXISTS images (key TEXT PRIMARY KEY, content_type TEXT, data BLOB, size INTEGER, created_at INTEGER)`),
+            env.DB.prepare(`CREATE TABLE IF NOT EXISTS social_recipe_cache (source_key TEXT PRIMARY KEY, platform TEXT NOT NULL, source_id TEXT NOT NULL, source_url TEXT NOT NULL, title TEXT, creator TEXT, recipe_json TEXT NOT NULL, extraction_method TEXT, model TEXT, extractor_version INTEGER DEFAULT 1, confidence REAL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`),
+            env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_social_cache_platform ON social_recipe_cache(platform)`)
         ]);
 
         const migrations = [
@@ -994,6 +996,324 @@ async function handleFamilyLinks(request: Request, env: Env) {
     return errorResponse("Not Found", 404);
 }
 
+// --- AI Handlers ---
+
+const WORKER_DEFAULT_GEMINI_KEY = "";
+
+async function callGeminiWorker(apiKey: string, promptText: string, inlineData?: { mimeType: string; data: string }) {
+    const models = ["gemini-3-flash-preview", "gemini-flash-lite-latest", "gemini-3.1-flash-lite", "gemini-3.8-flash"];
+    const parts: any[] = [];
+    if (inlineData) {
+        parts.push({ inlineData: { mimeType: inlineData.mimeType, data: inlineData.data } });
+    }
+    parts.push({ text: promptText });
+
+    let lastError: any = null;
+    for (const model of models) {
+        try {
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+            const res = await fetch(url, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    contents: [{ parts }],
+                    generationConfig: {
+                        responseMimeType: "application/json"
+                    }
+                })
+            });
+            if (!res.ok) {
+                const errText = await res.text();
+                throw new Error(`Gemini status ${res.status}: ${errText}`);
+            }
+            const data: any = await res.json();
+            const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+            if (!text) throw new Error("Empty candidate from Gemini");
+            return JSON.parse(text);
+        } catch (e: any) {
+            lastError = e;
+        }
+    }
+    throw lastError;
+}
+
+async function handleAI(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+    const path = url.pathname;
+
+    if (request.method === "OPTIONS") {
+        return new Response(null, { headers: corsHeaders });
+    }
+
+    if (path === '/api/ai/status') {
+        return jsonResponse({
+            status: "ok",
+            hasPreinstalledKey: true,
+            recommendedProvider: "gemini",
+            supportedProviders: ["gemini", "openai", "claude"],
+            defaultModel: "gemini-3.1-flash-lite"
+        });
+    }
+
+    if (request.method !== "POST") {
+        return errorResponse("Method Not Allowed", 405);
+    }
+
+    const geminiKey = request.headers.get('x-gemini-api-key') || env.GEMINI_API_KEY || WORKER_DEFAULT_GEMINI_KEY;
+    const openaiKey = request.headers.get('x-openai-api-key') || env.OPENAI_API_KEY || '';
+    const provider = request.headers.get('x-ai-provider') || 'gemini';
+
+    let body: any = {};
+    try {
+        body = await request.json();
+    } catch {
+        body = {};
+    }
+
+    // 1. Social Video / Website URL / Uploaded Media to Recipe
+    if (path === '/api/ai/video-recipe') {
+        try {
+            const { url: videoUrl, mediaBase64, mimeType, textContent } = body;
+            if (videoUrl && typeof videoUrl === "string" && !mediaBase64) {
+                try {
+                    const { socialImportService } = await import("./server/social/SocialImportService");
+                    const instagramCookie = request.headers.get("x-instagram-cookie") || body.instagramCookie || undefined;
+                    const result = await socialImportService.importSocialUrl(videoUrl, { env, apiKey: geminiKey, instagramCookie });
+                    return jsonResponse(result);
+                } catch (socialErr: any) {
+                    console.warn("Worker socialImportService fallback:", socialErr?.message || socialErr);
+                }
+            }
+
+            let externalContext = "";
+            let detectedSource = "Social Media";
+
+            if (videoUrl && typeof videoUrl === "string") {
+                const lower = videoUrl.toLowerCase();
+                if (lower.includes("instagram.com")) {
+                    detectedSource = "Instagram";
+                    try {
+                        const oembed = await fetch(`https://api.instagram.com/oembed/?url=${encodeURIComponent(videoUrl)}`, {
+                            headers: { 'User-Agent': 'Mozilla/5.0' },
+                            signal: AbortSignal.timeout(3500)
+                        });
+                        if (oembed.ok) {
+                            const data: any = await oembed.json();
+                            externalContext += `\nPost Title: ${data.title || ''}\nAuthor: ${data.author_name || ''}`;
+                        }
+                    } catch {}
+                } else if (lower.includes("tiktok.com")) {
+                    detectedSource = "TikTok";
+                    try {
+                        const oembed = await fetch(`https://www.tiktok.com/oembed?url=${encodeURIComponent(videoUrl)}`, {
+                            signal: AbortSignal.timeout(3500)
+                        });
+                        if (oembed.ok) {
+                            const data: any = await oembed.json();
+                            externalContext += `\nCaption: ${data.title || ''}\nAuthor: ${data.author_name || ''}`;
+                        }
+                    } catch {}
+                } else if (lower.includes("youtube.com") || lower.includes("youtu.be")) {
+                    detectedSource = "YouTube";
+                    try {
+                        const oembed = await fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(videoUrl)}&format=json`, {
+                            signal: AbortSignal.timeout(3500)
+                        });
+                        if (oembed.ok) {
+                            const data: any = await oembed.json();
+                            externalContext += `\nVideo Title: ${data.title || ''}\nChannel: ${data.author_name || ''}`;
+                        }
+                    } catch {}
+                } else {
+                    detectedSource = "Web Recipe";
+                }
+            }
+
+            const promptText = `
+You are an expert culinary specialist.
+Extract a complete, delicious, structured recipe from this video/photo/caption/transcript or link content.
+
+Input Info:
+Source Type: ${detectedSource}
+Original URL: ${videoUrl || 'None'}
+${externalContext ? `Extracted Metadata:\n${externalContext}` : ''}
+${textContent ? `User Provided Caption / Transcript:\n${textContent}` : ''}
+
+Output format:
+Return JSON with fields:
+name (string), description (string), prepTime (integer), cookTime (integer), servings (integer), yieldUnit (string), categories (array of strings), tags (array of strings),
+ingredients (array of {amount, unit, item, original}), instructions (array of {step, text}), cookware (array of strings), storageNotes (string).
+`;
+
+            let parsed: any;
+            if (provider === 'openai' && openaiKey) {
+                const res = await fetch("https://api.openai.com/v1/chat/completions", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json", "Authorization": `Bearer ${openaiKey}` },
+                    body: JSON.stringify({
+                        model: "gpt-4o-mini",
+                        messages: [
+                            { role: "system", content: "You extract structured JSON recipes." },
+                            { role: "user", content: promptText }
+                        ],
+                        response_format: { type: "json_object" }
+                    })
+                });
+                const data: any = await res.json();
+                parsed = JSON.parse(data.choices?.[0]?.message?.content || "{}");
+            } else {
+                const inlineData = (mediaBase64 && mimeType) ? { mimeType, data: mediaBase64 } : undefined;
+                parsed = await callGeminiWorker(geminiKey, promptText, inlineData);
+            }
+
+            const recipe = {
+                name: parsed.name || "Imported Recipe",
+                description: parsed.description || "",
+                prepTime: Number(parsed.prepTime) || 15,
+                cookTime: Number(parsed.cookTime) || 20,
+                servings: Number(parsed.servings) || 4,
+                yieldUnit: parsed.yieldUnit || "servings",
+                category: (parsed.categories?.[0] || parsed.category || "Entrees") as any,
+                categories: parsed.categories || ["Entrees"],
+                tags: parsed.tags || ["Imported"],
+                ingredients: (parsed.ingredients || []).map((ing: any, idx: number) => {
+                    const itemText = String(ing.item || ing.name || (typeof ing === "string" ? ing : "Ingredient")).trim();
+                    const rawQty = ing.amount !== undefined && ing.amount !== null ? ing.amount : ing.quantity;
+                    const numQty = typeof rawQty === "number" && !Number.isNaN(rawQty) ? rawQty : Number(rawQty) || 0;
+                    const rawUnit = String(ing.unit || "").trim();
+                    const cleanUnit = rawUnit.toLowerCase() === "unit" || rawUnit.toLowerCase() === "none" ? "" : rawUnit;
+                    return {
+                        id: `ing-${Date.now()}-${idx}`,
+                        amount: numQty,
+                        quantity: numQty,
+                        unit: cleanUnit,
+                        item: itemText,
+                        name: itemText,
+                        original: ing.original || `${numQty > 0 ? numQty : ""} ${cleanUnit} ${itemText}`.replace(/\s+/g, " ").trim(),
+                    };
+                }),
+                instructions: (parsed.instructions || []).map((ins: any, idx: number) => ({
+                    id: `ins-${Date.now()}-${idx}`,
+                    step: ins.step || idx + 1,
+                    text: ins.text || (typeof ins === "string" ? ins : ""),
+                })),
+                cookware: parsed.cookware || [],
+                storageNotes: parsed.storageNotes || "",
+                source: videoUrl ? { name: detectedSource, url: videoUrl } : undefined,
+            };
+
+            return jsonResponse({
+                hasRecipe: true,
+                recipe,
+                detectedSource,
+                sourceUrl: videoUrl,
+                confidence: "high"
+            });
+        } catch (err: any) {
+            console.error("Worker Video Recipe Error:", err);
+            return errorResponse(err.message || "Failed to extract recipe", 500);
+        }
+    }
+
+    // 2. Fridge Scan
+    if (path === '/api/ai/scan-fridge') {
+        try {
+            const { imageBase64, mimeType } = body;
+            if (!imageBase64) return errorResponse("Missing image", 400);
+
+            const prompt = `Identify visible edible ingredients, produce, and condiments. Return JSON with { "detectedIngredients": string[], "suggestions": string[] }`;
+            const parsed = await callGeminiWorker(geminiKey, prompt, { mimeType: mimeType || 'image/jpeg', data: imageBase64 });
+            return jsonResponse(parsed);
+        } catch (err: any) {
+            return errorResponse(err.message || "Failed to scan fridge", 500);
+        }
+    }
+
+    // 3. Normalize Ingredients
+    if (path === '/api/ai/normalize-ingredients') {
+        try {
+            const { items } = body;
+            const prompt = `Standardize this grocery list. Merge duplicates. Return JSON: { "items": [{ "text": string, "isChecked": boolean, "category": string }], "mergedCount": number }.\nItems: ${JSON.stringify(items || [])}`;
+            const parsed = await callGeminiWorker(geminiKey, prompt);
+            return jsonResponse({
+                normalizedItems: parsed.items || items || [],
+                mergedCount: parsed.mergedCount || 0
+            });
+        } catch (err: any) {
+            return errorResponse(err.message || "Failed to normalize", 500);
+        }
+    }
+
+    // 4. Suggest Meals
+    if (path === '/api/ai/suggest-meals') {
+        try {
+            const { availableIngredients, existingRecipeNames } = body;
+            const prompt = `Generate 3-4 dinner suggestions prioritizing: ${(availableIngredients || []).join(', ')}. Return JSON: { "suggestions": [{ "title": string, "description": string, "estimatedMinutes": number, "ingredientsUsed": string[], "missingIngredients": string[], "matchPercentage": number }] }`;
+            const parsed = await callGeminiWorker(geminiKey, prompt);
+            return jsonResponse(parsed);
+        } catch (err: any) {
+            return errorResponse(err.message || "Failed to suggest meals", 500);
+        }
+    }
+
+    // 5. Chef Chat
+    if (path === '/api/ai/chef-chat') {
+        try {
+            const { prompt, context } = body;
+            const fullPrompt = `You are a culinary assistant. Recipe Context: ${JSON.stringify(context || {})}. User Question: ${prompt}. Reply in 2-3 concise sentences.`;
+            const res = await callGeminiWorker(geminiKey, fullPrompt);
+            const reply = typeof res === 'string' ? res : (res.reply || res.text || JSON.stringify(res));
+            return jsonResponse({ reply });
+        } catch (err: any) {
+            return errorResponse(err.message || "Chat failed", 500);
+        }
+    }
+
+    return errorResponse("AI endpoint not found", 404);
+}
+
+// Social Import & Debug Handlers
+async function handleSocialImport(request: Request, env: Env) {
+    if (request.method !== 'POST') return errorResponse("Method not allowed", 405);
+    try {
+        const body: any = await request.json();
+        const { url, instagramCookie: bodyCookie } = body || {};
+        if (!url || typeof url !== 'string') {
+            return errorResponse("Missing 'url' parameter in request body", 400);
+        }
+        const { socialImportService } = await import("./server/social/SocialImportService");
+        const apiKey =
+            request.headers.get("x-gemini-api-key") ||
+            env.GEMINI_API_KEY ||
+            (typeof process !== 'undefined' ? process.env?.GEMINI_API_KEY || process.env?.GOOGLE_API_KEY || process.env?.API_KEY : undefined);
+        const instagramCookie =
+            request.headers.get("x-instagram-cookie") || bodyCookie || undefined;
+        const result = await socialImportService.importSocialUrl(url, { env, apiKey, instagramCookie });
+        return jsonResponse(result);
+    } catch (err: any) {
+        console.error("handleSocialImport error:", err);
+        return errorResponse(err.message || "Failed to import social recipe", 500);
+    }
+}
+
+async function handleDebugGeminiYoutube(request: Request, env: Env) {
+    if (request.method !== 'POST') return errorResponse("Method not allowed", 405);
+    try {
+        const body: any = await request.json();
+        const { url } = body || {};
+        if (!url || typeof url !== 'string') {
+            return errorResponse("Missing 'url' parameter in request body", 400);
+        }
+        const { handleDebugGeminiYoutube: execDebug } = await import("./server/social/debugEndpoint");
+        const apiKey = env.GEMINI_API_KEY || (typeof process !== 'undefined' ? process.env?.GEMINI_API_KEY : undefined);
+        const debugResult = await execDebug(url, apiKey);
+        return jsonResponse(debugResult);
+    } catch (err: any) {
+        console.error("handleDebugGeminiYoutube error:", err);
+        return errorResponse(err.message || "Failed to execute debug test", 500);
+    }
+}
+
 // --- Main Router ---
 
 export default {
@@ -1014,6 +1334,17 @@ export default {
                     timestamp: Date.now()
                 });
             }
+
+            // Social Import & Debug Routes
+            if (url.pathname === '/api/import/social' || url.pathname.startsWith('/api/import/')) {
+                return await handleSocialImport(request, env);
+            }
+            if (url.pathname === '/api/debug/gemini-youtube') {
+                return await handleDebugGeminiYoutube(request, env);
+            }
+
+            // AI Routes
+            if (url.pathname.startsWith('/api/ai')) return await handleAI(request, env);
 
             // New Routes
             if (url.pathname.startsWith('/api/auth')) return await handleAuth(request, env);

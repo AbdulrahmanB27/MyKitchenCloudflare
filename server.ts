@@ -1,11 +1,34 @@
+import dns from "dns";
+dns.setDefaultResultOrder("ipv4first");
+
 import express from "express";
 import path from "path";
 import { createServer as createViteServer } from "vite";
 import { getPlatformProxy } from "wrangler";
+import { aiRouter } from "./server/aiRoutes";
 
 async function startServer() {
   const app = express();
   const PORT = 3000;
+
+  // Middleware for CORS (Cross-Origin Resource Sharing)
+  app.use((req, res, next) => {
+    res.header("Access-Control-Allow-Origin", "*");
+    res.header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
+    res.header("Access-Control-Allow-Headers", "Origin, X-Requested-With, Content-Type, Accept, Authorization, x-ai-provider, x-gemini-api-key, x-openai-api-key, x-claude-api-key");
+    if (req.method === "OPTIONS") {
+      res.sendStatus(200);
+      return;
+    }
+    next();
+  });
+
+  // Middleware for large payload (e.g. video / image base64)
+  app.use(express.json({ limit: "50mb" }));
+  app.use(express.urlencoded({ limit: "50mb", extended: true }));
+
+  // AI Server-Side Gemini API Routes
+  app.use("/api/ai", aiRouter);
 
   // Initialize Wrangler Cloudflare bindings (D1 Database, R2, etc.)
   let proxyEnv: any = null;
@@ -15,6 +38,45 @@ async function startServer() {
   } catch (err) {
     console.warn("Failed to initialize Wrangler platform proxy:", err);
   }
+
+  // Explicit Social Import & Debug routes
+  app.post("/api/import/social", async (req, res) => {
+    try {
+      const { url, instagramCookie: bodyCookie } = req.body || {};
+      if (!url) return res.status(400).json({ error: "Missing 'url' parameter" });
+      const { socialImportService } = await import("./server/social/SocialImportService");
+      const apiKey =
+        (req.headers["x-gemini-api-key"] as string) ||
+        process.env.GEMINI_API_KEY ||
+        process.env.GOOGLE_API_KEY ||
+        process.env.API_KEY;
+      const instagramCookie =
+        (req.headers["x-instagram-cookie"] as string) || bodyCookie || undefined;
+      const result = await socialImportService.importSocialUrl(url, {
+        env: proxyEnv,
+        apiKey,
+        instagramCookie,
+      });
+      res.json(result);
+    } catch (err: any) {
+      console.error("API /api/import/social error:", err);
+      res.status(500).json({ error: err.message || "Failed to import social recipe" });
+    }
+  });
+
+  app.post("/api/debug/gemini-youtube", async (req, res) => {
+    try {
+      const { url } = req.body || {};
+      if (!url) return res.status(400).json({ error: "Missing 'url' parameter" });
+      const { handleDebugGeminiYoutube } = await import("./server/social/debugEndpoint");
+      const apiKey = (req.headers["x-gemini-api-key"] as string) || process.env.GEMINI_API_KEY;
+      const result = await handleDebugGeminiYoutube(url, apiKey);
+      res.json(result);
+    } catch (err: any) {
+      console.error("API /api/debug/gemini-youtube error:", err);
+      res.status(500).json({ error: err.message || "Failed to execute debug test" });
+    }
+  });
 
   let workerModule: any;
   try {

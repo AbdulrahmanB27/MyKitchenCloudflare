@@ -1,7 +1,7 @@
 
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { motion } from 'framer-motion';
-import { Search, Plus, ChevronLeft, ChevronRight, Cloud, CloudOff, Users, User, RefreshCw, Loader2, UtensilsCrossed, AlertCircle, Check, BookOpen, Calendar, ShoppingCart, Menu, X as CloseIcon, Archive, Refrigerator, Settings, Link as LinkIcon, Play } from 'lucide-react';
+import { Search, Plus, ChevronLeft, ChevronRight, Cloud, CloudOff, Users, User, RefreshCw, Loader2, UtensilsCrossed, AlertCircle, Check, BookOpen, Calendar, ShoppingCart, Menu, X as CloseIcon, Archive, Refrigerator, Settings, Link as LinkIcon, Play, ChefHat, Sparkles, Video } from 'lucide-react';
 import { Recipe, AppSettings, RecipeCategory, SortOption, Review } from './types';
 import * as db from './services/db';
 import { ENABLE_RESTAURANTS, ENABLE_RECIPE_SWIPE, ENABLE_VOICE_EXPERIMENTAL } from './constants';
@@ -23,8 +23,11 @@ import DeleteConfirmationModal from './components/DeleteConfirmationModal';
 import CustomModal from './components/CustomModal';
 import SettingsModal from './components/SettingsModal';
 import RecipeSwipeMode from './components/RecipeSwipeMode';
+import GlobalTooltip from './components/GlobalTooltip';
 import Checkbox from './components/Checkbox';
 import MissingIngredientsBanner from './components/MissingIngredientsBanner';
+import { AIVideoImportModal } from './components/AIVideoImportModal';
+import { checkAndRunAutoDirectoryBackup } from './services/localDirectoryBackup';
 
 const getRecipeSignature = (r: Recipe) => {
     if (!r) return "";
@@ -145,6 +148,54 @@ const App: React.FC = () => {
   // Delete Modal State
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [recipeToDelete, setRecipeToDelete] = useState<Recipe | null>(null);
+
+  // AI Video Import State
+  const [isAIVideoModalOpen, setIsAIVideoModalOpen] = useState(false);
+  const [sharedVideoUrl, setSharedVideoUrl] = useState('');
+
+  useEffect(() => {
+    const handleIncomingSharedUrl = (raw: string) => {
+      if (!raw || typeof raw !== 'string') return;
+      const urlMatch = raw.match(/https?:\/\/[^\s]+/i);
+      const url = urlMatch ? urlMatch[0] : (raw.startsWith('http') ? raw : '');
+      if (url) {
+        setSharedVideoUrl(url);
+        setIsAIVideoModalOpen(true);
+      }
+    };
+
+    try {
+      const urlParams = new URLSearchParams(window.location.search);
+      const shared = urlParams.get('url') || urlParams.get('text') || urlParams.get('share_url');
+      if (shared) {
+        handleIncomingSharedUrl(shared);
+        // Clean URL search params without page reload
+        window.history.replaceState({}, '', window.location.pathname);
+      } else if ((window as any).__sharedUrl) {
+        handleIncomingSharedUrl((window as any).__sharedUrl);
+      }
+    } catch {
+      // ignore
+    }
+
+    const onShareEvent = (e: any) => {
+      const detail = e.detail || (window as any).__sharedUrl;
+      if (detail) handleIncomingSharedUrl(detail);
+    };
+
+    window.addEventListener('mykitchen:share_url', onShareEvent);
+    return () => {
+      window.removeEventListener('mykitchen:share_url', onShareEvent);
+    };
+  }, []);
+
+  const handleAIVideoRecipeSave = async (recipe: Recipe) => {
+    await db.upsertRecipe(recipe);
+    await loadData();
+    setActiveRecipeId(recipe.id);
+    setIsAIVideoModalOpen(false);
+    showToast(`"${recipe.name}" imported and added!`);
+  };
   
   // Missing ingredients reminder
   const [upcomingMissingRecipes, setUpcomingMissingRecipes] = useState<Recipe[]>([]);
@@ -576,6 +627,14 @@ const App: React.FC = () => {
                 await db.retrySync();
                 db.syncDown();
             }
+
+            // Silent local directory auto-backup check if enabled
+            if (loadedSettings.directoryBackup?.enabled && mergedRecipes.length > 0) {
+                checkAndRunAutoDirectoryBackup(mergedRecipes, loadedSettings, (s) => {
+                    setSettings(s);
+                    db.saveSettings(s);
+                });
+            }
         } catch (e) {
             console.error("CRITICAL: Initialization failed", e);
         } finally {
@@ -628,6 +687,16 @@ const App: React.FC = () => {
         window.removeEventListener('auth-changed', handleAuthChange);
     };
   }, []);
+
+  // Periodic background check for native local directory auto-backup
+  useEffect(() => {
+    const interval = setInterval(() => {
+      if (recipes.length > 0 && settings.directoryBackup?.enabled) {
+        checkAndRunAutoDirectoryBackup(recipes, settings, handleUpdateSettings);
+      }
+    }, 60 * 60 * 1000); // Check once an hour
+    return () => clearInterval(interval);
+  }, [recipes, settings]);
 
   // Check for shared recipe link and family links
   useEffect(() => {
@@ -709,6 +778,10 @@ const App: React.FC = () => {
   const applyTheme = (theme: 'light' | 'dark' | 'system') => {
     const isDark = theme === 'dark' || (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
     document.documentElement.classList.toggle('dark', isDark);
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', isDark ? '#192019' : '#FAFBF9');
+    }
   };
 
   // React to system theme changes in real-time
@@ -893,10 +966,15 @@ const App: React.FC = () => {
       });
       
       await Promise.all(promises);
-      await loadData();
+      const updatedList = await loadData();
       setIsFormOpen(false);
       setEditingRecipe(null);
       setPendingRecipeSave(null);
+
+      // If set to backup on change, trigger silent directory update
+      if (settings.directoryBackup?.enabled && settings.directoryBackup?.frequency === 'onChange' && updatedList.length > 0) {
+          checkAndRunAutoDirectoryBackup(updatedList, settings, handleUpdateSettings);
+      }
   };
 
   const handleSaveRecipe = async (recipe: Recipe) => {
@@ -1048,7 +1126,7 @@ const App: React.FC = () => {
   // --- Render ---
 
   if (loading) return (
-    <div className="flex flex-col items-center justify-center h-screen bg-white dark:bg-bg-dark text-forest-green dark:text-accent-herb gap-4">
+    <div className="flex flex-col items-center justify-center h-screen bg-white dark:bg-bg-dark text-forest-green dark:text-accent-herb gap-4" style={{ paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
       <Loader2 size={40} className="animate-spin" />
       <span className="font-bold tracking-tight">Loading MyKitchen...</span>
     </div>
@@ -1059,7 +1137,15 @@ const App: React.FC = () => {
   }
 
   return (
-    <div className="flex h-screen overflow-hidden font-sans bg-bg-white dark:bg-bg-dark text-text-main dark:text-white transition-colors duration-200">
+    <div 
+      className="flex h-screen overflow-hidden font-sans bg-bg-white dark:bg-bg-dark text-text-main dark:text-white transition-colors duration-200"
+      style={{
+        paddingTop: 'env(safe-area-inset-top, 0px)',
+        paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+        paddingLeft: 'env(safe-area-inset-left, 0px)',
+        paddingRight: 'env(safe-area-inset-right, 0px)'
+      }}
+    >
       
       {/* Mobile Sidebar Overlay */}
       {isMobileMenuOpen && (
@@ -1075,75 +1161,38 @@ const App: React.FC = () => {
       >
         <div className="px-4 py-6 flex items-center justify-center h-24">
             {!isSidebarCollapsed ? (
-                <div className="flex items-center justify-center overflow-hidden w-full relative h-[48px]">
-                    <div 
-                        className="absolute inset-0 m-auto h-12 w-full bg-forest-green dark:bg-accent-herb transition-opacity duration-300"
-                        style={{ 
-                            WebkitMaskImage: `url('${import.meta.env.BASE_URL}script.png')`, 
-                            WebkitMaskSize: 'contain', 
-                            WebkitMaskRepeat: 'no-repeat', 
-                            WebkitMaskPosition: 'center',
-                            maskImage: `url('${import.meta.env.BASE_URL}script.png')`, 
-                            maskSize: 'contain', 
-                            maskRepeat: 'no-repeat', 
-                            maskPosition: 'center'
-                        }}
-                    />
-                    <img 
-                        src={`${import.meta.env.BASE_URL}script.png`}
-                        alt="MyKitchen" 
-                        className="opacity-0 absolute inset-0 pointer-events-none w-0 h-0" 
-                        onError={(e) => {
-                            const mask = e.currentTarget.previousElementSibling as HTMLElement;
-                            if (mask) mask.style.opacity = '0';
-                            const fallback = e.currentTarget.nextElementSibling as HTMLElement;
-                            if (fallback) fallback.style.opacity = '1';
-                        }}
-                    />
-                    <div 
-                        className="flex items-center justify-center gap-2 absolute inset-0 m-auto transition-opacity duration-300 pointer-events-none" 
-                        style={{ opacity: 0 }}
-                    >
-                        <div className="flex items-center justify-center text-forest-green dark:text-accent-herb">
-                            <UtensilsCrossed size={32} strokeWidth={2.5} />
-                        </div>
-                        <span className="font-display font-black text-2xl tracking-tighter text-text-main dark:text-white mt-1">
-                            MYKITCHEN
-                        </span>
+                <div 
+                    onClick={() => { setCurrentView('recipes'); setActiveRecipeId(null); }}
+                    className="flex items-center justify-center gap-2.5 w-full cursor-pointer group select-none transition-transform hover:scale-[1.02] px-2"
+                >
+                    <div className="flex items-center justify-center text-forest-green dark:text-accent-herb drop-shadow-sm shrink-0">
+                        <ChefHat size={30} strokeWidth={2.4} />
+                    </div>
+                    <div className="flex items-center justify-center">
+                        <img 
+                            src="/script-light.png" 
+                            alt="MyKitchen" 
+                            className="h-9 w-auto max-w-[155px] object-contain dark:hidden pointer-events-none select-none" 
+                            loading="eager"
+                            decoding="sync"
+                        />
+                        <img 
+                            src="/script-dark.png" 
+                            alt="MyKitchen" 
+                            className="h-9 w-auto max-w-[155px] object-contain hidden dark:block pointer-events-none select-none" 
+                            loading="eager"
+                            decoding="sync"
+                        />
                     </div>
                 </div>
             ) : (
-                <div className="flex items-center justify-center w-full relative h-[40px]">
-                    <div 
-                        className="absolute inset-0 m-auto w-10 h-10 bg-forest-green dark:bg-accent-herb transition-opacity duration-300"
-                        style={{ 
-                            WebkitMaskImage: `url('${import.meta.env.BASE_URL}logo.png')`, 
-                            WebkitMaskSize: 'contain', 
-                            WebkitMaskRepeat: 'no-repeat', 
-                            WebkitMaskPosition: 'center',
-                            maskImage: `url('${import.meta.env.BASE_URL}logo.png')`, 
-                            maskSize: 'contain', 
-                            maskRepeat: 'no-repeat', 
-                            maskPosition: 'center'
-                        }}
-                    />
-                    <img 
-                        src={`${import.meta.env.BASE_URL}logo.png`}
-                        alt="MyKitchen" 
-                        className="opacity-0 absolute inset-0 pointer-events-none w-0 h-0" 
-                        onError={(e) => {
-                            const mask = e.currentTarget.previousElementSibling as HTMLElement;
-                            if (mask) mask.style.opacity = '0';
-                            const fallback = e.currentTarget.nextElementSibling as HTMLElement;
-                            if (fallback) fallback.style.opacity = '1';
-                        }}
-                    />
-                    <div 
-                        className="flex items-center justify-center absolute inset-0 m-auto text-forest-green dark:text-accent-herb transition-opacity pointer-events-none"
-                        style={{ opacity: 0 }}
-                    >
-                        <UtensilsCrossed size={28} strokeWidth={2.5} />
-                    </div>
+                <div 
+                    onClick={() => { setCurrentView('recipes'); setActiveRecipeId(null); }}
+                    className="flex items-center justify-center w-full cursor-pointer select-none transition-transform hover:scale-110"
+                    data-tooltip="MyKitchen"
+                    data-tooltip-position="right"
+                >
+                    <ChefHat size={32} className="text-forest-green dark:text-accent-herb transition-colors" strokeWidth={2.4} />
                 </div>
             )}
         </div>
@@ -1152,16 +1201,19 @@ const App: React.FC = () => {
         <button 
             onClick={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
             className="hidden md:flex absolute -right-3 top-20 bg-white dark:bg-card-dark border border-border-thin dark:border-border-dark rounded-full p-1 text-text-secondary hover:text-forest-green dark:hover:text-white shadow-sm z-50 items-center justify-center transition-colors"
+            data-tooltip={isSidebarCollapsed ? "Expand Sidebar" : "Collapse Sidebar"}
+            data-tooltip-position="right"
         >
             {isSidebarCollapsed ? <ChevronRight size={14} /> : <ChevronLeft size={14} />}
         </button>
 
-        <nav className={`flex-1 px-4 space-y-1 overflow-y-auto mt-2 ${isSidebarCollapsed ? 'no-scrollbar' : ''}`}>
+        <nav className={`flex-1 px-4 space-y-1 overflow-y-auto custom-scrollbar mt-2 ${isSidebarCollapsed ? 'no-scrollbar' : ''}`}>
             <div className="pb-4 space-y-1">
                 <button 
                     onClick={() => { setCurrentView('recipes'); setIsMobileMenuOpen(false); setActiveRecipeId(null); }} 
                     className={`${NAV_BTN_BASE} ${currentView === 'recipes' && !activeRecipeId ? NAV_BTN_ACTIVE : NAV_BTN_INACTIVE} ${isSidebarCollapsed ? 'justify-center p-3' : ''}`}
-                    title="Recipes"
+                    data-tooltip={isSidebarCollapsed ? "Recipes" : undefined}
+                    data-tooltip-position="right"
                 >
                     <BookOpen size={isSidebarCollapsed ? 24 : 20} className={`shrink-0 ${currentView === 'recipes' && !activeRecipeId ? 'dark:text-accent-herb' : ''}`} /> 
                     {!isSidebarCollapsed && "Recipes"}
@@ -1169,7 +1221,8 @@ const App: React.FC = () => {
                 <button 
                     onClick={() => { setCurrentView('recommendations'); setIsMobileMenuOpen(false); setActiveRecipeId(null); }} 
                     className={`${NAV_BTN_BASE} ${currentView === 'recommendations' ? NAV_BTN_ACTIVE : NAV_BTN_INACTIVE} ${isSidebarCollapsed ? 'justify-center p-3' : ''}`}
-                    title="What can I make?"
+                    data-tooltip={isSidebarCollapsed ? "What can I make?" : undefined}
+                    data-tooltip-position="right"
                 >
                     <Refrigerator size={isSidebarCollapsed ? 24 : 20} className={`shrink-0 ${currentView === 'recommendations' ? 'dark:text-accent-herb' : ''}`} /> 
                     {!isSidebarCollapsed && "What can I make?"}
@@ -1177,7 +1230,8 @@ const App: React.FC = () => {
                 <button 
                     onClick={() => { setCurrentView('planner'); setIsMobileMenuOpen(false); setActiveRecipeId(null); }} 
                     className={`${NAV_BTN_BASE} ${currentView === 'planner' ? NAV_BTN_ACTIVE : NAV_BTN_INACTIVE} ${isSidebarCollapsed ? 'justify-center p-3' : ''}`}
-                    title="Planner"
+                    data-tooltip={isSidebarCollapsed ? "Planner" : undefined}
+                    data-tooltip-position="right"
                 >
                     <Calendar size={isSidebarCollapsed ? 24 : 20} className={`shrink-0 ${currentView === 'planner' ? 'dark:text-accent-herb' : ''}`} /> 
                     {!isSidebarCollapsed && "Planner"}
@@ -1185,7 +1239,8 @@ const App: React.FC = () => {
                 <button 
                     onClick={() => { setCurrentView('shopping'); setIsMobileMenuOpen(false); setActiveRecipeId(null); }} 
                     className={`${NAV_BTN_BASE} ${currentView === 'shopping' ? NAV_BTN_ACTIVE : NAV_BTN_INACTIVE} ${isSidebarCollapsed ? 'justify-center p-3' : ''}`}
-                    title="Shopping List"
+                    data-tooltip={isSidebarCollapsed ? "Shopping List" : undefined}
+                    data-tooltip-position="right"
                 >
                     <ShoppingCart size={isSidebarCollapsed ? 24 : 20} className={`shrink-0 ${currentView === 'shopping' ? 'dark:text-accent-herb' : ''}`} /> 
                     {!isSidebarCollapsed && "Shopping List"}
@@ -1196,7 +1251,8 @@ const App: React.FC = () => {
                     <button 
                         onClick={() => { setCurrentView('restaurants'); setIsMobileMenuOpen(false); setActiveRecipeId(null); }} 
                         className={`${NAV_BTN_BASE} ${currentView === 'restaurants' ? NAV_BTN_ACTIVE : NAV_BTN_INACTIVE} ${isSidebarCollapsed ? 'justify-center p-3' : ''}`}
-                        title="Eat Out"
+                        data-tooltip={isSidebarCollapsed ? "Eat Out" : undefined}
+                        data-tooltip-position="right"
                     >
                         <UtensilsCrossed size={isSidebarCollapsed ? 24 : 20} className={`shrink-0 ${currentView === 'restaurants' ? 'dark:text-accent-herb' : ''}`} />
                         {!isSidebarCollapsed && "Eat Out"}
@@ -1296,10 +1352,10 @@ const App: React.FC = () => {
                     </>
                  ) : (
                     <>
-                         <button onClick={() => setShowArchived(!showArchived)} className={`${NAV_BTN_BASE} justify-center p-3 ${showArchived ? 'text-forest-green dark:text-accent-herb' : ''}`} title="Archived">
+                         <button onClick={() => setShowArchived(!showArchived)} className={`${NAV_BTN_BASE} justify-center p-3 ${showArchived ? 'text-forest-green dark:text-accent-herb' : ''}`} data-tooltip="Archived" data-tooltip-position="right">
                             <Archive size={isSidebarCollapsed ? 24 : 20} className="shrink-0" />
                          </button>
-                         <button onClick={() => setFamilyFilter(db.isCapacitorActive() ? (familyFilter === 'all' ? 'mine' : 'all') : (familyFilter === 'all' ? 'family' : 'all'))} className={`${NAV_BTN_BASE} justify-center p-3 ${familyFilter !== 'all' ? 'text-forest-green dark:text-accent-herb' : ''}`} title="Family Filter">
+                         <button onClick={() => setFamilyFilter(db.isCapacitorActive() ? (familyFilter === 'all' ? 'mine' : 'all') : (familyFilter === 'all' ? 'family' : 'all'))} className={`${NAV_BTN_BASE} justify-center p-3 ${familyFilter !== 'all' ? 'text-forest-green dark:text-accent-herb' : ''}`} data-tooltip="Family Filter" data-tooltip-position="right">
                             <Users size={isSidebarCollapsed ? 24 : 20} className="shrink-0" />
                          </button>
                     </>
@@ -1311,12 +1367,18 @@ const App: React.FC = () => {
                 <button 
                     onClick={() => { setAuthModalView('switch'); setShowAuthModal(true); }} 
                     className="p-2 text-text-secondary hover:text-forest-green dark:hover:text-white hover:bg-white dark:hover:bg-white/5 rounded-full transition-all" 
-                    title="Switch Family / Logout"
+                    data-tooltip="Switch Family / Logout"
+                    data-tooltip-position={isSidebarCollapsed ? "right" : "top"}
                 >
                     <Users size={isSidebarCollapsed ? 24 : 18} className="shrink-0" />
                 </button>
             </div>
-            <button onClick={() => setShowSettingsModal(true)} className="p-2 text-text-secondary hover:text-forest-green dark:hover:text-white hover:bg-white dark:hover:bg-white/5 rounded-full transition-all" title="Settings">
+            <button 
+                onClick={() => setShowSettingsModal(true)} 
+                className="p-2 text-text-secondary hover:text-forest-green dark:hover:text-white hover:bg-white dark:hover:bg-white/5 rounded-full transition-all" 
+                data-tooltip="Settings"
+                data-tooltip-position={isSidebarCollapsed ? "right" : "top"}
+            >
                 <Settings size={isSidebarCollapsed ? 24 : 18} className="shrink-0"/>
             </button>
         </div>
@@ -1351,14 +1413,14 @@ const App: React.FC = () => {
         ) : (
             <>
                 {currentView === 'planner' && <MealPlanner showToast={showToast} showConfirm={showConfirm} showAlert={showAlert} onOpenMenu={() => setIsMobileMenuOpen(true)} allRecipes={recipes} />}
-                {currentView === 'shopping' && <ShoppingList showToast={showToast} showConfirm={showConfirm} showAlert={showAlert} onOpenMenu={() => setIsMobileMenuOpen(true)} allTags={availableTags} pinnedTags={pinnedTags} onOpenRecipe={(id) => setActiveRecipeId(id)} />}
-                {currentView === 'recommendations' && <Recommendations showToast={showToast} showAlert={showAlert} showConfirm={showConfirm} onOpenMenu={() => setIsMobileMenuOpen(true)} recipes={recipes} onOpenRecipe={(r) => setActiveRecipeId(r.id)} />}
+                {currentView === 'shopping' && <ShoppingList showToast={showToast} showConfirm={showConfirm} showAlert={showAlert} onOpenMenu={() => setIsMobileMenuOpen(true)} allTags={availableTags} pinnedTags={pinnedTags} onOpenRecipe={(id) => setActiveRecipeId(id)} settings={settings} />}
+                {currentView === 'recommendations' && <Recommendations showToast={showToast} showAlert={showAlert} showConfirm={showConfirm} onOpenMenu={() => setIsMobileMenuOpen(true)} recipes={recipes} onOpenRecipe={(r) => setActiveRecipeId(r.id)} settings={settings} />}
                 {currentView === 'restaurants' && (settings.enableRestaurants ?? ENABLE_RESTAURANTS) && <RestaurantList showToast={showToast} showConfirm={showConfirm} showAlert={showAlert} onOpenMenu={() => setIsMobileMenuOpen(true)} />}
 
                 {currentView === 'recipes' && (
                     <div className="flex-1 flex flex-col h-full overflow-hidden">
                         <div className="md:hidden p-4 flex items-center gap-3 bg-bg-white dark:bg-sidebar-dark border-b border-border-thin dark:border-border-dark sticky top-0 z-40">
-                            <button onClick={() => setIsMobileMenuOpen(true)} className="p-1 -ml-1 shrink-0 text-text-main dark:text-white">
+                            <button onClick={() => setIsMobileMenuOpen(true)} className="p-1 -ml-1 shrink-0 text-text-main dark:text-white" data-tooltip="Open Menu">
                                 <Menu size={24} />
                             </button>
                             <div className="relative flex-1 group">
@@ -1379,14 +1441,14 @@ const App: React.FC = () => {
                             </div>
                         </div>
 
-                        <div className="flex-1 overflow-y-auto p-4 md:p-8">
+                        <div className="flex-1 overflow-y-auto p-4 md:p-8 custom-scrollbar">
                             <div className="max-w-7xl mx-auto space-y-8">
                                 <div className="flex flex-col md:flex-row gap-4 justify-between items-center">
                                     <div className="relative flex-1 max-w-xl hidden md:block group">
                                         <Search className="absolute left-0 top-1/2 -translate-y-1/2 text-text-secondary dark:text-text-secondary-dark group-focus-within:text-forest-green dark:group-focus-within:text-accent-herb transition-colors" size={20} />
                                         <input type="text" value={searchQuery} onChange={e => setSearchQuery(e.target.value)} placeholder="Search for recipes..." className="w-full pl-8 pr-4 py-3 bg-transparent border-b border-border-thin dark:border-border-dark focus:border-forest-green dark:focus:border-accent-herb focus:ring-0 text-base text-text-main dark:text-white placeholder:text-text-secondary outline-none transition-all font-normal" />
                                     </div>
-                                    <div className="hidden md:flex gap-2 items-center">
+                                    <div className="hidden md:flex gap-3 items-center">
                                         <SortMenu 
                                             currentSort={sortBy} 
                                             onSortChange={(val) => setSortBy(val as SortOption)} 
@@ -1545,16 +1607,32 @@ const App: React.FC = () => {
                         </div>
 
                         <div className="absolute bottom-8 right-8 flex flex-col gap-4 z-30">
+                            {settings?.ai?.enabled && settings?.ai?.features?.videoExtraction && (
+                                <button 
+                                    onClick={() => setIsAIVideoModalOpen(true)}
+                                    className="size-16 bg-gradient-to-r from-forest-green to-emerald-600 dark:from-accent-herb dark:to-emerald-500 text-white dark:text-black rounded-full shadow-xl flex items-center justify-center hover:scale-110 transition-all duration-300 group"
+                                    data-tooltip="Import from Website or Video (AI)"
+                                    data-tooltip-position="left"
+                                >
+                                    <Sparkles size={28} className="group-hover:rotate-12 transition-transform" />
+                                </button>
+                            )}
                             {settings.enableRecipeSwipe && (
                                 <button 
                                     onClick={() => setIsRecipeSwipeMode(true)}
                                     className="size-16 bg-white dark:bg-card-dark text-forest-green dark:text-accent-herb rounded-full shadow-xl flex items-center justify-center hover:scale-105 transition-all duration-300 group"
-                                    title="Game Mode"
+                                    data-tooltip="Game Mode (Swipe Recipes)"
+                                    data-tooltip-position="left"
                                 >
                                     <Play size={28} fill="currentColor" className="group-hover:scale-110 transition-transform" />
                                 </button>
                             )}
-                            <button onClick={() => { setEditingRecipe(null); setIsFormOpen(true); }} className="size-16 bg-forest-green dark:bg-accent-herb text-white rounded-full shadow-xl hover:bg-forest-green/90 dark:hover:bg-herb-hover hover:scale-105 transition-all duration-300 group flex items-center justify-center">
+                            <button 
+                                onClick={() => { setEditingRecipe(null); setIsFormOpen(true); }} 
+                                className="size-16 bg-forest-green dark:bg-accent-herb text-white rounded-full shadow-xl hover:bg-forest-green/90 dark:hover:bg-herb-hover hover:scale-105 transition-all duration-300 group flex items-center justify-center"
+                                data-tooltip="Add New Recipe"
+                                data-tooltip-position="left"
+                            >
                                 <Plus size={32} className="group-hover:rotate-90 transition-transform duration-300" />
                             </button>
                         </div>
@@ -1625,7 +1703,7 @@ const App: React.FC = () => {
       )}
 
       {showAuthModal && <AuthModal showToast={showToast} showAlert={showAlert} showConfirm={showConfirm} initialFamilyName={authModalFamilyName} initialView={authModalView} onClose={() => { setShowAuthModal(false); setPendingRecipeSave(null); }} onSuccess={handleAuthSuccess} onBackup={() => setShowExportModal(true)} onRestore={handleImportClick} />}
-      {showSettingsModal && <SettingsModal onClose={() => setShowSettingsModal(false)} settings={settings} onUpdateSettings={handleUpdateSettings} />}
+      {showSettingsModal && <SettingsModal onClose={() => setShowSettingsModal(false)} settings={settings} onUpdateSettings={handleUpdateSettings} recipes={recipes} />}
       {showExportModal && <ExportModal onClose={() => setShowExportModal(false)} onExport={handleExport} totalRecipes={recipes.length} />}
       {isRecipeSwipeMode && (
           <RecipeSwipeMode 
@@ -1655,6 +1733,17 @@ const App: React.FC = () => {
         onConfirm={modalState.onConfirm}
         onCancel={modalState.onCancel}
       />
+
+      {settings?.ai?.enabled && settings?.ai?.features?.videoExtraction && (
+        <AIVideoImportModal 
+            isOpen={isAIVideoModalOpen}
+            onClose={() => setIsAIVideoModalOpen(false)}
+            onSaveRecipe={handleAIVideoRecipeSave}
+            settings={settings}
+            showToast={showToast}
+            initialSharedUrl={sharedVideoUrl}
+        />
+      )}
       
       {isMobileMenuOpen && <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-[90] md:hidden" onClick={() => setIsMobileMenuOpen(false)}></div>}
 
@@ -1665,6 +1754,9 @@ const App: React.FC = () => {
               {toast.message}
           </div>
       )}
+
+      {/* Global Custom Tooltip System */}
+      <GlobalTooltip />
     </div>
   );
 };

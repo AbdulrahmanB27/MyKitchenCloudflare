@@ -14,6 +14,7 @@ dist-ssr
 .env
 .dev.vars
 .wrangler
+.pylibs
 firebase-applet-config.json
 
 # Editor directories and files

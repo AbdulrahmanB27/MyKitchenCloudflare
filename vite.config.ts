@@ -17,7 +17,7 @@ export default defineConfig({
     },
     proxy: {
       '/api': {
-        target: 'https://ais-pre-wcezktn6y3u7ylhpagfte7-108186802350.us-east1.run.app',
+        target: 'http://localhost:3000',
         changeOrigin: true,
         secure: false,
       }

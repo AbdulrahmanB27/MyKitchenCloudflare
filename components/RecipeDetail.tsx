@@ -248,6 +248,8 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
   const originalServings = recipe.servings || 1;
   const scalingFactor = (typeof currentServings === 'number' && currentServings > 0) ? (currentServings / originalServings) : 1;
 
+  const stepCount = groupedInstructions.reduce((count, group) => count + group.steps.length, 0); // An import can lack them
+
   if (isCookMode) {
       return <CookMode recipe={recipeForCook || recipe} scalingFactor={scalingFactor} onClose={() => setIsCookMode(false)} showToast={showToast} showAlert={showAlert} showConfirm={showConfirm} enableExperimentalVoice={enableExperimentalVoice} />;
   }
@@ -784,10 +786,10 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
 
                     {/* Actions */}
                     <div className="flex gap-3 w-full md:w-auto items-center">
-                        <button onClick={() => setIsCookMode(true)} className="flex items-center gap-2 bg-forest-green hover:bg-green-900 text-white font-medium py-2 px-6 rounded-xl transition-all group shadow-sm h-[50px] whitespace-nowrap" data-tooltip="Start Cooking Mode">
+                        {stepCount > 0 && <button onClick={() => setIsCookMode(true)} className="flex items-center gap-2 bg-forest-green hover:bg-green-900 text-white font-medium py-2 px-6 rounded-xl transition-all group shadow-sm h-[50px] whitespace-nowrap" data-tooltip="Start Cooking Mode">
                             <CirclePlay size={24} />
                             <span className="text-sm">Start Cooking</span>
-                        </button>
+                        </button>}
                         
                         <button onClick={() => setIsShareOpen(true)} className="flex flex-col items-center justify-center gap-1 min-w-[64px] group rounded-xl hover:bg-gray-100 dark:hover:bg-white/10 p-2 transition-colors" data-tooltip="Share Recipe">
                             <div className="rounded-full p-1">
@@ -921,11 +923,12 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
                                     <div className="h-2 w-24 bg-gray-200 dark:bg-white/10 rounded-full overflow-hidden">
                                         <div className="h-full w-1/4 bg-gradient-to-r from-accent-herb to-forest-green rounded-full"></div>
                                     </div>
-                                    <span className="text-xs font-medium text-text-secondary dark:text-text-secondary-dark">{recipe.instructions.length + (recipe.components?.reduce((a, b) => a + b.instructions.length, 0) || 0)} steps</span>
+                                    <span className="text-xs font-medium text-text-secondary dark:text-text-secondary-dark">{stepCount} steps</span>
                                 </div>
                             </div>
 
                             <div className="flex flex-col gap-10">
+                                {stepCount === 0 && <p className="text-sm text-text-secondary">This recipe has no steps yet. Edit it to add them.</p>}
                                 {groupedInstructions.map((group, gIdx) => (
                                     <div key={gIdx}>
                                         {group.title && (

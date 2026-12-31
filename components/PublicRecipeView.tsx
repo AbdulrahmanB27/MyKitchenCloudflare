@@ -313,10 +313,10 @@ const PublicRecipeView: React.FC<PublicRecipeViewProps> = ({ recipeId, recipe: l
 
                         {/* Actions */}
                         <div className="flex gap-4 w-full md:w-auto overflow-x-auto pb-2 md:pb-0 items-center no-scrollbar">
-                            <button onClick={() => setIsCookMode(true)} className="flex items-center gap-2 bg-forest-green dark:bg-accent-herb hover:bg-black dark:hover:bg-herb-hover text-white dark:text-black font-medium py-2 px-4 rounded-xl transition-all group shadow-sm h-[60px] whitespace-nowrap">
+                            {groupedInstructions.length > 0 && <button onClick={() => setIsCookMode(true)} className="flex items-center gap-2 bg-forest-green dark:bg-accent-herb hover:bg-black dark:hover:bg-herb-hover text-white dark:text-black font-medium py-2 px-4 rounded-xl transition-all group shadow-sm h-[60px] whitespace-nowrap">
                                 <Play size={24} fill="currentColor" />
                                 <span className="text-sm font-bold">Start Cooking</span>
-                            </button>
+                            </button>}
                             <div className="h-8 w-[1px] bg-border-thin dark:bg-white/10 hidden md:block"></div>
                             <div className="flex gap-2 ml-auto md:ml-0">
                                 {onSave && (

@@ -68,16 +68,18 @@ export class YouTubeProvider implements SocialMediaProvider {
     }
 
     // 3. The video itself, which Gemini can watch from its link. The description may have the amounts and the video the steps.
+    // What was already read isn't sent again, or its few steps get copied once more instead of the video's.
+    const video = reading?.recipe ? { kind: info.kind, title } : info;
     let failure: unknown;
     try {
-      reading = combine(reading, await readMedia(needAccess(keys, "video"), info, { videoUrl: post.canonicalUrl, seconds }));
+      reading = combine(reading, await readMedia(needAccess(keys, "video"), video, { videoUrl: post.canonicalUrl, seconds }));
     } catch (e) {
       failure = e;
       // Only a video that Gemini can't open is worth downloading
       const file = e instanceof AIError && e.code === "cant_open" ? await resolvePost({ url: post.canonicalUrl, platform: "youtube" }) : null;
       if (file?.videoBase64) {
         failure = null;
-        reading = combine(reading, await readMedia(needAccess(keys, "video"), info, { media: [{ mimeType: file.mimeType || "video/mp4", data: file.videoBase64 }], seconds }));
+        reading = combine(reading, await readMedia(needAccess(keys, "video"), video, { media: [{ mimeType: file.mimeType || "video/mp4", data: file.videoBase64 }], seconds }));
       }
     }
 

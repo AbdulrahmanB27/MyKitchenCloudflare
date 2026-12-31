@@ -33,10 +33,11 @@ export const parseIngredientLine = (line: string, section?: string): Ingredient 
         text = text.trim();
     }
 
-    const trailingNote = text.match(/^(.+\S)\s*\(([^()]+)\)$/);
+    // "garlic (minced)". Many recipe sites also write "spaghetti ((300g))" and "tomatoes (chopped (75g))".
+    const trailingNote = text.match(/^(.*?[^\s(])\s*\(((?:[^()]|\([^()]*\))+)\)$/);
     if (trailingNote) {
         text = trailingNote[1];
-        notes.push(trailingNote[2]);
+        notes.push(trailingNote[2].replace(/^\(([^()]*)\)$/, '$1').trim());
     }
     ingredient.item = text.replace(/^of\s+/i, '');
     if (notes.length > 0) ingredient.notes = notes.join(', ');

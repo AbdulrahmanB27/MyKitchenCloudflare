@@ -337,6 +337,7 @@ export const AIVideoImportModal: React.FC<AIVideoImportModalProps> = ({ isOpen, 
                         <input type="text" value={ingredient.unit || ''} aria-label={`Unit for ${ingredient.item}`} onChange={e => changeIngredient(ingredient.id, { unit: e.target.value })} className={`w-20 px-2 py-1.5 text-sm rounded-lg ${BOX}`} />
                         <input type="text" dir="auto" value={ingredient.item} aria-label="Ingredient" onChange={e => changeIngredient(ingredient.id, { item: e.target.value })} className={`flex-1 min-w-0 px-2 py-1.5 text-sm rounded-lg ${BOX}`} />
                       </div>
+                      {ingredient.notes && <p dir="auto" className="mt-1 text-[11px] leading-snug text-text-secondary">{ingredient.notes}</p>}
                       {source(ingredient.id)}
                     </div>
                   ))}

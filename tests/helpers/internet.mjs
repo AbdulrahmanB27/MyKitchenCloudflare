@@ -32,3 +32,7 @@ export const youtube = (title, description, seconds = 60) => ({
     'youtube.com/oembed': Response.json({ title, author_name: 'Cook' }),
     'youtube.com/watch': new Response(`<html><script>var data = {"shortDescription":${JSON.stringify(description)},"lengthSeconds":"${seconds}"}</script></html>`)
 });
+
+// What the AI writes down about a video or a photo, from lines like "0:12 brown the beef"
+const readLine = (line) => { const [, at = null, text] = line.match(/^(\d+:\d+)?\s*(.*)$/); return { at, text }; };
+export const notes = ({ said = [], written = [], shown = [] }) => ({ language: 'English', said: said.map(readLine), written: written.map(readLine), shown: shown.map(readLine) });

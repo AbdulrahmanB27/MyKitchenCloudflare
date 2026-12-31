@@ -127,13 +127,13 @@ test('a slow video keeps the connection open, stops in time and is never guessed
 });
 
 test('Gemini gets the question the way its newest models want it', async (t) => {
-    const { requests } = await ask(t, { [GEMINI]: gemini(reading()) }, ['/api/ai/video-recipe', { mediaBase64: 'AAAA', mimeType: 'video/mp4' }]);
+    const { requests } = await ask(t, { [GEMINI]: gemini({ said: [] }) }, ['/api/ai/video-recipe', { mediaBase64: 'AAAA', mimeType: 'video/mp4' }]);
     const { generationConfig, contents, systemInstruction } = askedGemini(requests)[0].body;
     assert.deepEqual(contents[0].parts[0].inlineData, { mimeType: 'video/mp4', data: 'AAAA' });
     assert.equal(generationConfig.responseMimeType, 'application/json');
-    assert.ok(generationConfig.responseJsonSchema.required.includes('ingredients'));
+    assert.ok(generationConfig.responseJsonSchema.required.includes('said'));
     assert.equal(generationConfig.temperature, undefined);
-    assert.match(systemInstruction.parts[0].text, /Never estimate/);
+    assert.match(systemInstruction.parts[0].text, /Write only what you can hear, read or see/);
 });
 
 test("OpenAI and Claude work with the person's own key, but can't watch videos", async (t) => {

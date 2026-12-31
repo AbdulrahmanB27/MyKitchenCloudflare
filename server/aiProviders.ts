@@ -26,7 +26,6 @@ export interface Question {
   schema: object; // JSON Schema of the answer. OpenAI needs every property to be listed as required.
   media?: Media[];
   videoUrl?: string; // A YouTube address, which only Gemini can watch
-  careful?: boolean; // Copying a recipe needs the better model, tidying a list doesn't
 }
 
 export type AIErrorCode = "no_key" | "bad_key" | "no_credit" | "limit" | "busy" | "timeout" | "blocked" | "place" | "cant_open" | "unreadable" | "gone" | "other";
@@ -39,16 +38,15 @@ export class AIError extends Error {
 
 const NAMES: Record<Provider, string> = { gemini: "Gemini", openai: "OpenAI", claude: "Claude" };
 
-// The better model first when care matters, the quick one first otherwise. The others step in when one is busy, used up
-// or gone: Google counts the free limit for each model. The last name always points to Google's newest Flash model.
+// The light model comes first: it reads a caption in 4 seconds and a 13-minute video in 20, where the bigger ones often took
+// over a minute or were too busy (December 2026). The code checks the answer, so a light one is good enough.
+// The others step in when one is busy, used up or gone: Google counts the free limit for each model. The last name always
+// points to Google's newest Flash model.
 // Shutdown dates: https://ai.google.dev/gemini-api/docs/deprecations and https://developers.openai.com/api/docs/deprecations
-const MODELS: Record<Provider, { careful: string[], quick: string[] }> = {
-  gemini: {
-    careful: ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-flash-latest"],
-    quick: ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-flash-latest"],
-  },
-  openai: { careful: ["gpt-6-luna"], quick: ["gpt-6-luna"] },
-  claude: { careful: ["claude-haiku-5-5"], quick: ["claude-haiku-5-5"] },
+const MODELS: Record<Provider, string[]> = {
+  gemini: ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-flash-latest"],
+  openai: ["gpt-6-luna"],
+  claude: ["claude-haiku-5-5"],
 };
 
 // Another model, or another try, can't help with these
@@ -69,7 +67,7 @@ export async function askAI(access: AIAccess, question: Question): Promise<any> 
 
   // Watching a long video can take more than a minute
   const deadline = Date.now() + (isVideo ? 180_000 : 90_000);
-  const longestTry = isVideo ? 120_000 : 45_000;
+  const longestTry = isVideo ? 90_000 : 40_000;
   const failures: AIError[] = [];
   const attempt = async (model: string) => {
     const time = Math.min(longestTry, deadline - Date.now());
@@ -77,7 +75,7 @@ export async function askAI(access: AIAccess, question: Question): Promise<any> 
     return ASK[access.provider](access.apiKey, model, question, time);
   };
 
-  const models = MODELS[access.provider][question.careful ? "careful" : "quick"];
+  const models = MODELS[access.provider];
   for (const model of models) {
     if (model === "gemini-flash-latest" && failures.some(failure => failure.code !== "gone")) break;
     for (const isRetry of [false, true]) {
@@ -135,7 +133,8 @@ function parseAnswer(name: string, text: string | undefined): any {
   if (!cleaned) throw new AIError("unreadable", `${name} sent an empty answer. Try again.`);
   for (const candidate of [cleaned, cleaned.slice(cleaned.indexOf("{"), cleaned.lastIndexOf("}") + 1)]) {
     try {
-      const answer = JSON.parse(candidate);
+      const parsed = JSON.parse(candidate);
+      const answer = Array.isArray(parsed) ? parsed[0] : parsed; // Some models wrap the one answer in a list
       if (answer && typeof answer === "object") return answer;
     } catch { /* Try the next one */ }
   }

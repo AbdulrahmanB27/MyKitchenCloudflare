@@ -27,7 +27,8 @@ const simplify = (text: string): string => readDigits(text.normalize("NFKD").rep
 
 // Cuts endings like "-s", "-ed" and "-ing". It needn't be a real word, only the same for each form.
 function stem(word: string): string {
-  if (/^[\u0600-\u06ff]+$/.test(word)) return word.length > 4 ? word.replace(/^(?:وال|بال|لل|ال)/, "") : word;
+  // "الخل" and "خل", "معلقه" and "معلقة", "بصلة" and "بصل"
+  if (/^[\u0600-\u06ff]+$/.test(word)) return word.length > 3 ? word.replace(/^(?:وال|بال|لل|ال)/, "").replace(/(.{3})[ةه]$/, "$1") : word;
   if (!/^[a-z]{4,}$/.test(word)) return word;
   let base = word.replace(/ies$/, "y").replace(/([^s])s$/, "$1");
   const cut = base.replace(/(?:ed|ing)$/, "");
@@ -147,7 +148,8 @@ export class SourceText {
   }
 
   // The part of the source that a quote was copied from. Small slips are fine: four of every five words have to stand close together.
-  find(quote: string | null | undefined): Passage | null {
+  // When the words stand there more than once, it's the first place from "after" on.
+  find(quote: string | null | undefined, after = 0): Passage | null {
     const wanted = readTokens(quote || "").map(token => token.word);
     if (wanted.length === 0) return null;
 
@@ -160,10 +162,10 @@ export class SourceText {
       }
     }
 
-    for (const start of this.places.get(wanted[0]) ?? []) {
-      if (wanted.every((word, i) => this.tokens[start + i]?.word === word)) {
-        return this.passage(this.tokens[start].start, this.tokens[start + wanted.length - 1].end);
-      }
+    const starts = (this.places.get(wanted[0]) ?? []).filter(start => wanted.every((word, i) => this.tokens[start + i]?.word === word));
+    if (starts.length > 0) {
+      const start = starts.find(place => this.tokens[place].start >= after) ?? starts[0];
+      return this.passage(this.tokens[start].start, this.tokens[start + wanted.length - 1].end);
     }
     if (wanted.filter(word => !SMALL_WORDS.has(word)).length < 3) return null;
 

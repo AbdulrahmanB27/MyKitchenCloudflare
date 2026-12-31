@@ -1,13 +1,14 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { CheckCircle, Copy, ExternalLink, Menu, Plus, Trash2 } from 'lucide-react';
-import { ShoppingItem } from '../types';
+import { CheckCircle, Copy, ExternalLink, Loader, Menu, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { ShoppingItem, AppSettings } from '../types';
 import * as db from '../services/db';
 import OnThisDevice from './OnThisDevice';
 import { v4 as uuidv4 } from 'uuid';
 import { normalizeIngredient } from '../utils/format';
 import { parseAmount } from '../utils/amounts';
-import { describeListItem, formatListItem } from '../utils/shopping';
+import { applyTidiedList, describeListItem, formatListItem } from '../utils/shopping';
+import { normalizeShoppingItems } from '../services/ai';
 import Checkbox from './Checkbox';
 
 interface ShoppingListProps {
@@ -18,6 +19,7 @@ interface ShoppingListProps {
   showToast?: (message: string, type?: 'success' | 'error') => void;
   showConfirm?: (title: string, message: string, onConfirm: () => void) => void;
   showAlert?: (title: string, message: string) => void;
+  settings?: AppSettings;
 }
 
 type ViewMode = 'by-recipe' | 'combined';
@@ -33,13 +35,33 @@ interface CombinedItem {
   itemIds: string[]; // All underlying item IDs
 }
 
-const ShoppingList: React.FC<ShoppingListProps> = ({ onOpenMenu, allTags, pinnedTags, onOpenRecipe, showToast, showConfirm, showAlert }) => {
+const ShoppingList: React.FC<ShoppingListProps> = ({ onOpenMenu, allTags, pinnedTags, onOpenRecipe, showToast, showConfirm, showAlert, settings }) => {
   const [items, setItems] = useState<ShoppingItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState<ViewMode>('combined');
   const [newItemAmount, setNewItemAmount] = useState('');
   const [newItemUnit, setNewItemUnit] = useState('');
   const [newItemItem, setNewItemItem] = useState('');
+  const [isNormalizing, setIsNormalizing] = useState(false);
+
+  const handleAINormalize = async () => {
+    if (items.length === 0 || isNormalizing) return;
+    setIsNormalizing(true);
+    try {
+      const res = await normalizeShoppingItems(items.map(item => ({ ...item, text: describeListItem(item) })), settings);
+      if (res.normalizedItems && res.normalizedItems.length > 0) {
+        await db.clearShoppingList(false);
+        await db.upsertShoppingItems(applyTidiedList(items, res.normalizedItems));
+        await loadItems();
+        showToast?.(`AI optimized shopping list! Merged ${res.mergedCount} overlapping items.`, 'success');
+      }
+    } catch (err: any) {
+      console.error(err);
+      showToast?.(err.message || 'Failed to normalize shopping items with AI.', 'error');
+    } finally {
+      setIsNormalizing(false);
+    }
+  };
 
   useEffect(() => {
     loadItems();
@@ -244,12 +266,12 @@ const ShoppingList: React.FC<ShoppingListProps> = ({ onOpenMenu, allTags, pinned
   if (loading) return <div className="p-8 text-center text-text-secondary">Loading list...</div>;
 
   return (
-    <div className="flex-1 overflow-y-auto p-4 md:p-8 lg:p-12 scroll-smooth bg-bg-white dark:bg-bg-dark">
+    <div className="flex-1 overflow-y-auto p-4 md:p-8 lg:p-12 scroll-smooth bg-bg-white dark:bg-bg-dark custom-scrollbar">
       <div className="max-w-4xl mx-auto space-y-8">
         
         {/* Mobile Header */}
         <div className="md:hidden flex items-center gap-4 mb-6">
-          <button onClick={onOpenMenu} aria-label="Menu" className="text-text-main dark:text-white p-1 -ml-1">
+          <button onClick={onOpenMenu} aria-label="Menu" data-tooltip="Open Menu" className="text-text-main dark:text-white p-1 -ml-1">
             <Menu size={24} />
           </button>
           <h1 className="text-2xl font-bold font-display text-text-main dark:text-white">Shopping List</h1>
@@ -265,12 +287,14 @@ const ShoppingList: React.FC<ShoppingListProps> = ({ onOpenMenu, allTags, pinned
                     <button 
                          onClick={() => setViewMode('combined')}
                          className={`px-3 py-1 rounded-full border transition-colors ${viewMode === 'combined' ? 'bg-forest-green dark:bg-accent-herb text-white dark:text-black border-forest-green dark:border-accent-herb' : 'text-text-secondary border-border-thin dark:border-gray-700'}`}
+                         data-tooltip="View consolidated ingredients"
                     >
                         Combined
                     </button>
                     <button 
-                        onClick={() => setViewMode('by-recipe')}
-                        className={`px-3 py-1 rounded-full border transition-colors ${viewMode === 'by-recipe' ? 'bg-forest-green dark:bg-accent-herb text-white dark:text-black border-forest-green dark:border-accent-herb' : 'text-text-secondary border-border-thin dark:border-gray-700'}`}
+                         onClick={() => setViewMode('by-recipe')}
+                         className={`px-3 py-1 rounded-full border transition-colors ${viewMode === 'by-recipe' ? 'bg-forest-green dark:bg-accent-herb text-white dark:text-black border-forest-green dark:border-accent-herb' : 'text-text-secondary border-border-thin dark:border-gray-700'}`}
+                         data-tooltip="Group ingredients by source recipe"
                     >
                         By Recipe
                     </button>
@@ -278,10 +302,22 @@ const ShoppingList: React.FC<ShoppingListProps> = ({ onOpenMenu, allTags, pinned
             </div>
             
             <div className="flex flex-wrap gap-2 sm:gap-3">
+              {/* AI Clean & Merge button */}
+              {settings?.ai?.enabled && settings?.ai?.features?.ingredientNormalization && (
+                <button
+                  onClick={handleAINormalize}
+                  disabled={items.length === 0 || isNormalizing}
+                  className="px-3 sm:px-4 py-2 rounded-lg bg-gradient-to-r from-forest-green/15 to-emerald-500/15 dark:from-accent-herb/20 dark:to-emerald-400/20 border border-forest-green/30 dark:border-accent-herb/30 text-forest-green dark:text-accent-herb text-sm font-bold hover:bg-forest-green/20 dark:hover:bg-accent-herb/30 transition-all flex items-center justify-center gap-1.5 flex-grow sm:flex-grow-0 disabled:opacity-50"
+                  data-tooltip="AI Clean & Merge: Standardize measurements and merge duplicate ingredients"
+                >
+                  {isNormalizing ? <Loader size={16} className="animate-spin" /> : <Sparkles size={16} />}
+                  <span>{isNormalizing ? 'Cleaning...' : 'AI Clean'}</span>
+                </button>
+              )}
               <button 
                 onClick={handleCopy}
                 className="px-3 sm:px-4 py-2 rounded-lg bg-white dark:bg-card-dark border border-border-thin dark:border-border-dark text-text-main dark:text-gray-300 text-sm font-medium hover:bg-bg-subtle dark:hover:bg-white/5 transition-colors flex items-center justify-center gap-2 flex-grow sm:flex-grow-0"
-                title="Copy Ingredients"
+                data-tooltip="Copy Ingredients to Clipboard"
               >
                 <Copy size={16} />
                 Copy
@@ -289,6 +325,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({ onOpenMenu, allTags, pinned
               <button 
                 onClick={clearPurchased}
                 className="px-3 sm:px-4 py-2 rounded-lg bg-white dark:bg-card-dark border border-border-thin dark:border-border-dark text-text-main dark:text-gray-300 text-sm font-medium hover:bg-bg-subtle dark:hover:bg-white/5 transition-colors flex items-center justify-center gap-2 flex-grow sm:flex-grow-0"
+                data-tooltip="Remove checked items"
               >
                 <CheckCircle size={16} />
                 Clear Purchased
@@ -296,6 +333,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({ onOpenMenu, allTags, pinned
               <button 
                 onClick={clearAll}
                 className="px-3 sm:px-4 py-2 rounded-lg bg-red-50 dark:bg-red-900/20 text-red-600 dark:text-red-400 text-sm font-medium hover:bg-red-100 dark:hover:bg-red-900/40 transition-colors flex items-center justify-center gap-2 w-full sm:w-auto"
+                data-tooltip="Clear entire shopping list"
               >
                 <Trash2 size={16} />
                 Clear All
@@ -331,6 +369,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({ onOpenMenu, allTags, pinned
                 type="submit"
                 disabled={!newItemItem.trim()}
                 className="hidden sm:flex px-6 py-2 rounded-lg bg-forest-green dark:bg-accent-herb text-white dark:text-black font-bold hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed items-center justify-center gap-2 shrink-0"
+                data-tooltip="Add Item"
               >
                 <Plus size={16} />
                 Add
@@ -348,6 +387,7 @@ const ShoppingList: React.FC<ShoppingListProps> = ({ onOpenMenu, allTags, pinned
                 type="submit"
                 disabled={!newItemItem.trim()}
                 className="px-6 py-2 rounded-lg bg-forest-green dark:bg-accent-herb text-white dark:text-black font-bold hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 shrink-0"
+                data-tooltip="Add Item"
               >
                 <Plus size={16} />
                 Add

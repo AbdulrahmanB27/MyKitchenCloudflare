@@ -132,7 +132,7 @@ const MealPlanner: React.FC<MealPlannerProps> = ({ onOpenMenu, allRecipes, showT
             {/* Header. It stays in view on a phone, where the page opens at today */}
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 max-md:sticky max-md:-top-4 max-md:z-20 max-md:-mx-4 max-md:-mt-4 max-md:px-4 max-md:py-3 max-md:border-b border-border-thin dark:border-border-dark bg-bg-white dark:bg-bg-dark">
                  <div className="flex items-center gap-4">
-                     <button onClick={onOpenMenu} aria-label="Menu" className="md:hidden p-2 rounded-full hover:bg-bg-subtle dark:hover:bg-white/10">
+                     <button onClick={onOpenMenu} aria-label="Menu" data-tooltip="Open Menu" className="md:hidden p-2 rounded-full hover:bg-bg-subtle dark:hover:bg-white/10">
                          <Menu size={24} />
                      </button>
                      <div>
@@ -142,14 +142,14 @@ const MealPlanner: React.FC<MealPlannerProps> = ({ onOpenMenu, allRecipes, showT
                  </div>
                  
                  <div className="max-md:order-last max-md:w-full max-md:justify-between flex items-center gap-2 bg-white dark:bg-card-dark p-1 rounded-lg border border-border-thin dark:border-border-dark shadow-sm">
-                     <button onClick={() => changeWeek(-1)} aria-label="Previous week" className="p-2 hover:bg-bg-subtle dark:hover:bg-white/10 rounded-md"><ChevronLeft size={20} /></button>
+                     <button onClick={() => changeWeek(-1)} aria-label="Previous week" data-tooltip="Previous Week" className="p-2 hover:bg-bg-subtle dark:hover:bg-white/10 rounded-md"><ChevronLeft size={20} /></button>
                      <span className="px-4 font-mono font-bold text-sm text-text-main dark:text-white">
                          {weekDays[0].toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} - {weekDays[6].toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
                      </span>
-                     <button onClick={() => changeWeek(1)} aria-label="Next week" className="p-2 hover:bg-bg-subtle dark:hover:bg-white/10 rounded-md"><ChevronRight size={20} /></button>
+                     <button onClick={() => changeWeek(1)} aria-label="Next week" data-tooltip="Next Week" className="p-2 hover:bg-bg-subtle dark:hover:bg-white/10 rounded-md"><ChevronRight size={20} /></button>
                  </div>
 
-                 <button onClick={addToShoppingList} aria-label="Add Week to List" className="flex items-center gap-2 px-3 py-2 rounded-lg bg-white dark:bg-card-dark border border-border-thin dark:border-border-dark text-sm font-medium text-text-main dark:text-white hover:bg-bg-subtle dark:hover:bg-white/5 transition-colors">
+                 <button onClick={addToShoppingList} aria-label="Add Week to List" data-tooltip="Add this week to Shopping List" className="flex items-center gap-2 px-3 py-2 rounded-lg bg-white dark:bg-card-dark border border-border-thin dark:border-border-dark text-sm font-medium text-text-main dark:text-white hover:bg-bg-subtle dark:hover:bg-white/5 transition-colors">
                      <ShoppingCart size={16} /> <span className="sm:hidden">Add Week</span><span className="max-sm:hidden">Add Week to List</span>
                  </button>
             </div>
@@ -192,6 +192,7 @@ const MealPlanner: React.FC<MealPlannerProps> = ({ onOpenMenu, allRecipes, showT
                                                 onClick={() => openPicker(dateStr, slot)}
                                                 aria-label={`Add ${slot} on ${day.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}`}
                                                 className="p-3 rounded-lg border-2 border-dashed border-border-thin dark:border-border-dark hover:border-forest-green dark:hover:border-accent-herb hover:bg-forest-green/5 dark:hover:bg-accent-herb/5 text-text-secondary transition-all flex items-center justify-center gap-1 h-[60px]"
+                                                data-tooltip={`Add ${slot} recipe`}
                                             >
                                                 <Plus size={16} />
                                             </button>
@@ -212,7 +213,7 @@ const MealPlanner: React.FC<MealPlannerProps> = ({ onOpenMenu, allRecipes, showT
                 <Dialog label="Select meal" onClose={() => setIsPickerOpen(false)} className="relative w-full max-w-lg bg-white dark:bg-card-dark rounded-2xl shadow-xl flex flex-col max-h-[80vh] border border-border-thin dark:border-border-dark">
                     <div className="p-4 border-b border-border-thin dark:border-border-dark flex justify-between items-center">
                         <h3 className="font-bold text-lg text-text-main dark:text-white">Select Meal</h3>
-                        <button onClick={() => setIsPickerOpen(false)} aria-label="Close" className="text-text-secondary hover:text-text-main dark:hover:text-white"><X size={24} /></button>
+                        <button onClick={() => setIsPickerOpen(false)} aria-label="Close" data-tooltip="Close" className="text-text-secondary hover:text-text-main dark:hover:text-white"><X size={24} /></button>
                     </div>
                     
                     <div className="p-4 border-b border-border-thin dark:border-border-dark">

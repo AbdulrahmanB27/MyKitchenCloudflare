@@ -456,7 +456,7 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
                                                     }
                                                 }}
                                                 className={`px-3 flex items-center justify-center transition-colors ${activeDrawer === 'share' && drawerFamilyId === s.id ? 'text-forest-green dark:text-accent-herb' : 'text-text-secondary hover:text-forest-green dark:hover:text-accent-herb'}`}
-                                                title="Share Links"
+                                                data-tooltip="Share Links"
                                             >
                                                 <Share2 size={18} />
                                             </button>
@@ -479,7 +479,7 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
                                                             }
                                                         }}
                                                         className={`px-3 flex items-center justify-center transition-colors ${activeDrawer === 'admin' && drawerFamilyId === s.id ? 'text-forest-green dark:text-accent-herb' : 'text-text-secondary hover:text-forest-green dark:hover:text-accent-herb'}`}
-                                                        title="Admin Settings"
+                                                        data-tooltip="Admin Settings"
                                                     >
                                                         <Settings size={18} />
                                                     </button>
@@ -497,7 +497,7 @@ const AuthModal: React.FC<AuthModalProps> = ({ onClose, onSuccess, initialView =
                                                     setDrawerFamilyId(null);
                                                 }}
                                                 className="px-5 text-red-500 bg-red-500/[0.06] dark:bg-red-500/[0.12] hover:bg-red-500 hover:text-white flex items-center justify-center transition-all relative border-l border-border-thin dark:border-white/5"
-                                                title="Leave Family"
+                                                data-tooltip="Leave Family"
                                             >
                                                 <LogOut size={20} />
                                             </button>

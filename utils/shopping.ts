@@ -2,6 +2,7 @@ import { v4 as uuidv4 } from 'uuid';
 import type { Ingredient, MealPlan, Recipe, ShoppingItem } from '../types';
 import { formatFraction } from './format.ts';
 import { checkIngredientMatch, coreName, isSeasoning } from './ingredients.ts';
+import { parseIngredientLine } from './recipeText.ts';
 
 // A recipe by its ID, also when identical recipes from several families are shown as one
 export const findRecipeById = (recipes: Recipe[], id: string | undefined): Recipe | undefined =>
@@ -74,4 +75,15 @@ export const planWeekItems = (plans: MealPlan[], recipes: Recipe[], list: Shoppi
         }
     }
     return { toAdd, claimed, meals, alreadyListed };
+};
+
+// The list after the AI tidied it. An item it left alone keeps its recipe and its planned meal, so planning the week doesn't add it twice.
+export const applyTidiedList = (list: ShoppingItem[], tidied: { text: string, isChecked?: boolean, category?: string }[]): ShoppingItem[] => {
+    const left = [...list];
+    return tidied.filter(item => item.text?.trim()).map(({ text, isChecked, category }) => {
+        const index = left.findIndex(item => describeListItem(item).toLowerCase() === text.trim().toLowerCase());
+        if (index >= 0) return { ...left.splice(index, 1)[0], category };
+        const { amount, unit, item } = parseIngredientLine(text.trim());
+        return { id: uuidv4(), text: text.trim(), structured: { amount, unit, item }, isChecked: !!isChecked, category };
+    });
 };

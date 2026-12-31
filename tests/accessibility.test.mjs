@@ -37,13 +37,16 @@ const hasText = (nodes) => nodes.some(function check(node) {
 });
 const place = (c) => `${c.file}:${c.line}`;
 
+// GlobalTooltip turns the two others into an aria-label
+const NAMES = ['aria-label', 'title', 'data-tooltip'];
+
 test('every button has a name', () => {
-    const nameless = controls.filter(c => c.tag === 'button' && !c.attributes.has('aria-label') && !c.attributes.has('title') && !hasText(c.children));
+    const nameless = controls.filter(c => c.tag === 'button' && !NAMES.some(name => c.attributes.has(name)) && !hasText(c.children));
     assert.deepEqual(nameless.map(place), []);
 });
 
 test('every field has a label', () => {
-    const ids = new Set(controls.filter(c => c.tag === 'label').map(c => c.file + c.attributes.get('htmlFor')));
+    const ids = new Set(controls.filter(c => c.tag === 'label' && c.attributes.has('htmlFor')).map(c => c.file + c.attributes.get('htmlFor')));
     const unlabeled = controls.filter(c => ['input', 'textarea', 'select'].includes(c.tag)
         && c.attributes.get('className') !== '"hidden"' && !c.label && !c.attributes.has('aria-label') && !ids.has(c.file + c.attributes.get('id')));
     assert.deepEqual(unlabeled.map(place), []);

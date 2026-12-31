@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { Recipe, Ingredient, Instruction } from '../types';
 import { formatFraction } from '../utils/format';
 import { toListItem } from '../utils/shopping';
-import { User, ExternalLink, CookingPot, Lightbulb, Clock, Play, Share, Check, ShoppingCart, Copy, Link as LinkIcon, X, FileText, ArrowLeft, Utensils } from 'lucide-react';
+import { User, ExternalLink, CookingPot, Lightbulb, Clock, Play, Share, Check, ShoppingCart, Copy, Link as LinkIcon, X, FileText, ArrowLeft, UtensilsCrossed } from 'lucide-react';
 import CookMode from './CookMode';
 import Dialog from './Dialog';
 import Checkbox from './Checkbox';
@@ -246,7 +246,7 @@ const PublicRecipeView: React.FC<PublicRecipeViewProps> = ({ recipeId, recipe: l
             <header className="sticky top-0 z-50 flex w-full items-center justify-between border-b border-border-thin dark:border-border-dark bg-bg-white/95 dark:bg-bg-dark/95 backdrop-blur-md px-4 py-3 md:px-6">
                 <div className="flex items-center gap-4">
                     {onClose && (
-                        <button aria-label="Back" onClick={onClose} className="p-2 -ml-2 rounded-full hover:bg-bg-subtle dark:hover:bg-white/10 transition-colors">
+                        <button aria-label="Back" data-tooltip="Go Back" onClick={onClose} className="p-2 -ml-2 rounded-full hover:bg-bg-subtle dark:hover:bg-white/10 transition-colors">
                             <ArrowLeft size={24} className="text-text-main dark:text-white" />
                         </button>
                     )}
@@ -305,7 +305,7 @@ const PublicRecipeView: React.FC<PublicRecipeViewProps> = ({ recipeId, recipe: l
                             <div className="flex min-w-[90px] flex-1 md:flex-none flex-col gap-1 rounded-xl border border-border-thin dark:border-border-dark bg-white dark:bg-card-dark p-3 items-center text-center shadow-sm">
                                 <p className="text-text-main dark:text-white text-xl font-bold leading-tight">{recipe.servings}</p>
                                 <div className="flex items-center gap-1 text-text-secondary">
-                                    <Utensils size={16} />
+                                    <UtensilsCrossed size={16} />
                                     <p className="text-xs font-medium uppercase tracking-wide">Yield</p>
                                 </div>
                             </div>
@@ -473,7 +473,7 @@ const PublicRecipeView: React.FC<PublicRecipeViewProps> = ({ recipeId, recipe: l
                                     <button 
                                         onClick={() => handleLinkAction('share')}
                                         className="w-14 flex items-center justify-center hover:bg-bg-subtle dark:hover:bg-white/5 transition-colors text-text-secondary hover:text-forest-green dark:hover:text-accent-herb bg-bg-subtle dark:bg-white/5"
-                                        title="Share Link via..."
+                                        data-tooltip="Share Link via..."
                                     >
                                         <Share size={20} />
                                     </button>
@@ -499,7 +499,7 @@ const PublicRecipeView: React.FC<PublicRecipeViewProps> = ({ recipeId, recipe: l
                                     <button 
                                         onClick={() => handleTextAction('share')}
                                         className="w-14 flex items-center justify-center hover:bg-bg-subtle dark:hover:bg-white/5 transition-colors text-text-secondary hover:text-forest-green dark:hover:text-accent-herb bg-bg-subtle dark:bg-white/5"
-                                        title="Share Text via..."
+                                        data-tooltip="Share Text via..."
                                     >
                                         <Share size={20} />
                                     </button>

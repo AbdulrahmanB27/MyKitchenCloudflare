@@ -4,13 +4,14 @@ import { Recipe, Instruction, Ingredient, Review } from '../types';
 import * as db from '../services/db';
 import { v4 as uuidv4 } from 'uuid';
 import CookMode from './CookMode';
-import { Play, Square, RotateCcw, Lightbulb, Bell, Clock, CookingPot, AlertCircle, ExternalLink, User, Share, Users, Check, X, Link as LinkIcon, FileText, Heart, UtensilsCrossed, Archive, ArchiveRestore, ArrowLeft, CirclePlay, Minus, Pencil, Plus, Refrigerator, Share2, ShoppingCart, Star, Utensils } from 'lucide-react';
+import { Play, Square, RotateCcw, Lightbulb, Bell, Clock, CookingPot, AlertCircle, ExternalLink, User, Share, Users, Check, X, Link as LinkIcon, FileText, Heart, UtensilsCrossed, Archive, ArchiveRestore, ArrowLeft, CirclePlay, Minus, Pencil, Plus, Refrigerator, Share2, ShoppingCart, Star, Utensils, Languages, Loader2, Globe } from 'lucide-react';
 import Checkbox from './Checkbox';
 import Dialog from './Dialog';
 import { formatFraction } from '../utils/format';
 import { toListItem } from '../utils/shopping';
 import { removeTimer, startTimer, useTimers } from '../services/timers';
 import { formatMinutes, formatTimer, getShownSeconds, isDone } from '../utils/timers';
+import { translateRecipe, SUPPORTED_LANGUAGES, TranslatedRecipeData } from '../services/recipeTranslation';
 
 interface RecipeDetailProps {
   recipeId: string;
@@ -42,6 +43,13 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
 
   const { timers, now } = useTimers();
 
+  // Client-Side Recipe Translation State
+  const [selectedLanguage, setSelectedLanguage] = useState<string>('original');
+  const [translatedData, setTranslatedData] = useState<TranslatedRecipeData | null>(null);
+  const [isTranslating, setIsTranslating] = useState<boolean>(false);
+  const [isLanguagePickerOpen, setIsLanguagePickerOpen] = useState<boolean>(false);
+  const [languageSearch, setLanguageSearch] = useState<string>('');
+
   const [imageError, setImageError] = useState(false);
 
   useEffect(() => {
@@ -66,13 +74,114 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
     }
   }, [recipe]);
 
+  // Reset translation when recipe changes
+  useEffect(() => {
+    setSelectedLanguage('original');
+    setTranslatedData(null);
+    setIsTranslating(false);
+    setIsLanguagePickerOpen(false);
+    setLanguageSearch('');
+  }, [recipeId]);
+
+  const handleLanguageSelect = async (langCode: string) => {
+    if (langCode === 'original') {
+      setSelectedLanguage('original');
+      setTranslatedData(null);
+      setIsLanguagePickerOpen(false);
+      return;
+    }
+    if (!recipe) return;
+    setSelectedLanguage(langCode);
+    setIsLanguagePickerOpen(false);
+    setIsTranslating(true);
+    try {
+      const data = await translateRecipe(recipe, langCode);
+      setTranslatedData(data);
+      const langObj = SUPPORTED_LANGUAGES.find(l => l.code === langCode);
+      showToast?.(`Translated to ${langObj?.name || langCode}!`, 'success');
+    } catch (err: any) {
+      console.error("Translation error:", err);
+      showToast?.("Unable to complete translation. Please check connection.", "error");
+      setSelectedLanguage('original');
+      setTranslatedData(null);
+    } finally {
+      setIsTranslating(false);
+    }
+  };
+
+  // --- Computed Displayed Fields (Using Translated Data when active) ---
+  const displayedTitle = translatedData?.name || recipe?.name || '';
+  const displayedDescription = (translatedData && translatedData.description !== undefined) ? translatedData.description : (recipe?.description || '');
+  const displayedCookware = (translatedData && translatedData.cookware) ? translatedData.cookware : (recipe?.cookware || []);
+  const displayedTags = (translatedData && translatedData.tags) ? translatedData.tags : (recipe?.tags || []);
+  const displayedStorageNotes = (translatedData && translatedData.storageNotes !== undefined) ? translatedData.storageNotes : (recipe?.storageNotes || '');
+
+  const displayedIngredients: Ingredient[] = useMemo(() => {
+    if (!recipe) return [];
+    if (!translatedData) return recipe.ingredients;
+    const map = new Map<string, TranslatedRecipeData['ingredients'][0]>(
+      translatedData.ingredients.map(ti => [ti.id, ti])
+    );
+    return recipe.ingredients.map(ing => {
+      const trans = map.get(ing.id);
+      if (!trans) return ing;
+      return {
+        ...ing,
+        item: trans.item || ing.item,
+        notes: trans.notes !== undefined ? trans.notes : ing.notes,
+        substitution: trans.substitution !== undefined ? trans.substitution : ing.substitution,
+        section: trans.section !== undefined ? trans.section : ing.section,
+      };
+    });
+  }, [recipe, translatedData]);
+
+  const displayedInstructions: Instruction[] = useMemo(() => {
+    if (!recipe) return [];
+    if (!translatedData) return recipe.instructions;
+    const map = new Map<string, TranslatedRecipeData['instructions'][0]>(
+      translatedData.instructions.map(ti => [ti.id, ti])
+    );
+    return recipe.instructions.map((ins, idx) => {
+      const id = typeof ins !== 'string' ? ins.id : `ins-${idx}`;
+      const trans = map.get(id);
+      if (!trans) return ins;
+      if (typeof ins === 'string') {
+        return {
+          id,
+          text: trans.text || ins,
+          step: idx + 1,
+        } as any;
+      }
+      return {
+        ...ins,
+        text: trans.text || ins.text,
+        title: trans.title !== undefined ? trans.title : ins.title,
+        tip: trans.tip !== undefined ? trans.tip : ins.tip,
+        section: trans.section !== undefined ? trans.section : ins.section,
+      };
+    });
+  }, [recipe, translatedData]);
+
+  const recipeForCook = useMemo(() => {
+    if (!recipe) return null;
+    return {
+      ...recipe,
+      name: displayedTitle,
+      description: displayedDescription,
+      ingredients: displayedIngredients,
+      instructions: displayedInstructions,
+      cookware: displayedCookware,
+      storageNotes: displayedStorageNotes,
+    };
+  }, [recipe, displayedTitle, displayedDescription, displayedIngredients, displayedInstructions, displayedCookware, displayedStorageNotes]);
+
   // --- Grouping Logic for View ---
   const groupedIngredients = useMemo(() => {
       if (!recipe) return [];
       const groups = new Map<string, Ingredient[]>();
       
       // 1. Add main ingredients
-      recipe.ingredients.forEach(ing => {
+      displayedIngredients.forEach(ing => {
           const key = ing.section || 'Main';
           if (!groups.has(key)) groups.set(key, []);
           groups.get(key)!.push(ing);
@@ -94,14 +203,14 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
           if (key !== 'Main') result.push({ title: key, items });
       });
       return result;
-  }, [recipe]);
+  }, [recipe, displayedIngredients]);
 
   const groupedInstructions = useMemo(() => {
       if (!recipe) return [];
       const groups = new Map<string, Instruction[]>();
 
       // 1. Add main instructions
-      recipe.instructions.forEach(inst => {
+      displayedInstructions.forEach(inst => {
           const key = inst.section || 'Main';
           if (!groups.has(key)) groups.set(key, []);
           groups.get(key)!.push(inst);
@@ -121,7 +230,7 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
           if (key !== 'Main') result.push({ title: key, steps });
       });
       return result;
-  }, [recipe]);
+  }, [recipe, displayedInstructions]);
 
   if (loading) return (
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-bg-white dark:bg-bg-dark">
@@ -139,7 +248,7 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
   const scalingFactor = (typeof currentServings === 'number' && currentServings > 0) ? (currentServings / originalServings) : 1;
 
   if (isCookMode) {
-      return <CookMode recipe={recipe} scalingFactor={scalingFactor} onClose={() => setIsCookMode(false)} showToast={showToast} showAlert={showAlert} showConfirm={showConfirm} enableExperimentalVoice={enableExperimentalVoice} />;
+      return <CookMode recipe={recipeForCook || recipe} scalingFactor={scalingFactor} onClose={() => setIsCookMode(false)} showToast={showToast} showAlert={showAlert} showConfirm={showConfirm} enableExperimentalVoice={enableExperimentalVoice} />;
   }
 
   const toggleIngredient = (id: string) => {
@@ -150,16 +259,18 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
   };
 
   const getRecipeText = () => {
-    let shareText = `${recipe.name}\n${recipe.description || ''}\n\n`;
+    let shareText = `${displayedTitle}\n${displayedDescription || ''}\n\n`;
     
     shareText += `Prep: ${recipe.prepTime}m | Cook: ${recipe.cookTime}m | Servings: ${recipe.servings}\n\n`;
     
     shareText += `INGREDIENTS\n`;
     
     // Main
-    if (recipe.ingredients.length > 0) {
-        recipe.ingredients.forEach(i => {
-           shareText += `• ${i.amount > 0 ? i.amount : ''} ${i.unit || ''} ${i.item} ${i.notes ? `(${i.notes})` : ''}\n`;
+    if (displayedIngredients.length > 0) {
+        displayedIngredients.forEach(i => {
+           const amt = i.amount ?? (i as any).quantity ?? 0;
+           const itemName = i.item || (i as any).name || '';
+           shareText += `• ${amt > 0 ? amt : ''} ${i.unit || ''} ${itemName} ${i.notes ? `(${i.notes})` : ''}\n`;
         });
     }
     // Components
@@ -167,7 +278,9 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
         recipe.components.forEach(c => {
             shareText += `\n${c.label}:\n`;
             c.ingredients.forEach(i => {
-                shareText += `• ${i.amount > 0 ? i.amount : ''} ${i.unit || ''} ${i.item} ${i.notes ? `(${i.notes})` : ''}\n`;
+                const amt = i.amount ?? (i as any).quantity ?? 0;
+                const itemName = i.item || (i as any).name || '';
+                shareText += `• ${amt > 0 ? amt : ''} ${i.unit || ''} ${itemName} ${i.notes ? `(${i.notes})` : ''}\n`;
             });
         });
     }
@@ -176,8 +289,8 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
     
     let stepCount = 1;
     // Main
-    if (recipe.instructions.length > 0) {
-        recipe.instructions.forEach(i => {
+    if (displayedInstructions.length > 0) {
+        displayedInstructions.forEach(i => {
             const txt = typeof i === 'string' ? i : i.text;
             shareText += `${stepCount}. ${txt}\n`;
             stepCount++;
@@ -284,7 +397,9 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
   };
 
   const renderIngredient = (ing: Ingredient) => {
-      const scaledAmount = ing.amount * scalingFactor;
+      const baseAmount = Number(ing.amount ?? (ing as any).quantity ?? 0) || 0;
+      const itemName = ing.item || (ing as any).name || '';
+      const scaledAmount = baseAmount * scalingFactor;
       let secondaryText = '';
       if (ing.secondaryAmount) {
           const scaledSecondary = ing.secondaryAmount * scalingFactor;
@@ -293,9 +408,9 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
 
       return (
           <span>
-              <span className="font-bold text-forest-green dark:text-accent-herb mr-1">{formatFraction(scaledAmount)} {ing.unit}</span>
+              {(scaledAmount > 0 || ing.unit) && <span className="font-bold text-forest-green dark:text-accent-herb mr-1">{formatFraction(scaledAmount)} {ing.unit}</span>}
               {secondaryText && <span className="text-text-secondary text-sm mr-1.5 font-medium">{secondaryText}</span>}
-              <span className="text-text-main dark:text-gray-200">{ing.item}</span>
+              <span className="text-text-main dark:text-gray-200">{itemName}</span>
               {ing.notes && <span className="text-text-secondary text-sm italic ml-1">({ing.notes})</span>}
               {ing.substitution && <span className="text-text-secondary text-sm ml-2 bg-gray-100 dark:bg-white/10 px-1.5 py-0.5 rounded">Sub: {ing.substitution}</span>}
               {ing.optional && <span className="text-blue-500 text-[10px] font-bold uppercase ml-2 bg-blue-50 dark:bg-blue-900/10 px-1.5 py-0.5 rounded">Optional</span>}
@@ -384,26 +499,79 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
         {/* Sticky Header */}
         <header className="sticky top-0 z-50 flex w-full items-center justify-between border-b border-forest-green/20 dark:border-white/10 bg-white/95 dark:bg-bg-dark/95 backdrop-blur-md px-4 py-3 md:px-6">
             <div className="flex items-center gap-4">
-                <button aria-label="Back" onClick={onClose} className="p-2 -ml-2 rounded-full hover:bg-gray-100 dark:hover:bg-white/10 transition-colors">
+                <button aria-label="Back" data-tooltip="Back to Recipes" onClick={onClose} className="p-2 -ml-2 rounded-full hover:bg-gray-100 dark:hover:bg-white/10 transition-colors">
                     <ArrowLeft size={24} />
                 </button>
-                <h2 className="text-lg font-bold font-display text-text-main dark:text-white line-clamp-1">{recipe.name}</h2>
+                <h2 className="text-lg font-bold font-display text-text-main dark:text-white line-clamp-1">{displayedTitle}</h2>
             </div>
             <div className="flex items-center gap-2">
-                <button onClick={toggleArchive} className={`flex items-center gap-1 px-3 py-1.5 rounded-full hover:bg-gray-100 dark:hover:bg-white/10 text-sm font-medium ${recipe.archived ? 'text-forest-green dark:text-accent-herb' : ''} transition-colors`} title={recipe.archived ? "Unarchive" : "Archive"}>
+                {/* Translate Button */}
+                <button 
+                    onClick={() => setIsLanguagePickerOpen(true)}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition-all shadow-xs border ${
+                        selectedLanguage !== 'original'
+                            ? 'bg-forest-green text-white dark:text-black border-forest-green dark:bg-accent-herb dark:border-accent-herb hover:opacity-90'
+                            : 'bg-white dark:bg-card-dark text-text-main dark:text-white border-border-thin dark:border-border-dark hover:bg-gray-100 dark:hover:bg-white/10'
+                    }`}
+                    title="Translate Recipe"
+                    disabled={isTranslating}
+                >
+                    {isTranslating ? (
+                        <Loader2 size={15} className="animate-spin text-inherit" />
+                    ) : (
+                        <Languages size={15} />
+                    )}
+                    <span className="hidden sm:inline">
+                        {selectedLanguage === 'original' 
+                            ? 'Translate' 
+                            : `${SUPPORTED_LANGUAGES.find(l => l.code === selectedLanguage)?.flag || '🌐'} ${SUPPORTED_LANGUAGES.find(l => l.code === selectedLanguage)?.name || 'Translated'}`}
+                    </span>
+                    <span className="sm:hidden">
+                        {selectedLanguage === 'original' 
+                            ? 'Translate' 
+                            : (SUPPORTED_LANGUAGES.find(l => l.code === selectedLanguage)?.flag || '🌐')}
+                    </span>
+                </button>
+                <button onClick={toggleArchive} className={`flex items-center gap-1 px-3 py-1.5 rounded-full hover:bg-gray-100 dark:hover:bg-white/10 text-sm font-medium ${recipe.archived ? 'text-forest-green dark:text-accent-herb' : ''} transition-colors`} data-tooltip={recipe.archived ? "Unarchive" : "Archive"}>
                     {recipe.archived ? <ArchiveRestore size={18} /> : <Archive size={18} />}
                 </button>
-                <button onClick={() => onEdit(recipe)} className="flex items-center gap-2 px-3 py-1.5 rounded-full hover:bg-gray-100 dark:hover:bg-white/10 text-sm font-medium" title="Edit Recipe">
+                <button onClick={() => onEdit(recipe)} className="flex items-center gap-2 px-3 py-1.5 rounded-full hover:bg-gray-100 dark:hover:bg-white/10 text-sm font-medium" data-tooltip="Edit Recipe">
                     <Pencil size={18} />
                 </button>
-                <button onClick={() => setIsRatingOpen(true)} className="flex items-center gap-1 px-3 py-1.5 rounded-full hover:bg-gray-100 dark:hover:bg-white/10 text-sm font-medium hover:text-forest-green dark:hover:text-accent-herb transition-colors" title="Rate Recipe">
+                <button onClick={() => setIsRatingOpen(true)} className="flex items-center gap-1 px-3 py-1.5 rounded-full hover:bg-gray-100 dark:hover:bg-white/10 text-sm font-medium hover:text-forest-green dark:hover:text-accent-herb transition-colors text-text-main dark:text-white" data-tooltip="Rate Recipe">
                     <Star size={18} />
                 </button>
-                <button onClick={toggleFavorite} className={`flex items-center justify-center p-2 rounded-full hover:bg-gray-100 dark:hover:bg-white/10 ${recipe.favorite ? 'text-red-500' : 'text-gray-400'}`} title={recipe.favorite ? "Remove from Favorites" : "Add to Favorites"}>
+                <button onClick={toggleFavorite} className={`flex items-center justify-center p-2 rounded-full hover:bg-gray-100 dark:hover:bg-white/10 ${recipe.favorite ? 'text-red-500' : 'text-gray-400'}`} data-tooltip={recipe.favorite ? "Remove from Favorites" : "Add to Favorites"}>
                     <Heart size={20} className={recipe.favorite ? "fill-current" : ""} />
                 </button>
             </div>
         </header>
+
+        {/* Language Picker */}
+        {isLanguagePickerOpen && (
+            <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm" onClick={() => setIsLanguagePickerOpen(false)}>
+                <Dialog label="Translate recipe" onClose={() => setIsLanguagePickerOpen(false)} onClick={e => e.stopPropagation()} className="bg-white dark:bg-card-dark rounded-2xl shadow-2xl w-full max-w-sm max-h-[80vh] flex flex-col overflow-hidden border border-border-thin dark:border-border-dark">
+                    <div className="p-4 pb-3 border-b border-border-thin dark:border-border-dark">
+                        <div className="flex items-center justify-between mb-3">
+                            <h3 className="text-lg font-bold text-text-main dark:text-white">Translate recipe</h3>
+                            <button onClick={() => setIsLanguagePickerOpen(false)} aria-label="Close" className="p-1.5 -mr-1.5 rounded-full text-text-secondary hover:bg-gray-100 dark:hover:bg-white/10"><X size={20} /></button>
+                        </div>
+                        <input type="search" value={languageSearch} onChange={e => setLanguageSearch(e.target.value)} placeholder="Find a language..." aria-label="Find a language" className="w-full px-3 py-2 rounded-lg border border-border-thin dark:border-border-dark bg-bg-subtle dark:bg-black/20 text-sm text-text-main dark:text-white outline-none focus:ring-2 focus:ring-forest-green dark:focus:ring-accent-herb" />
+                    </div>
+                    <div className="flex-1 overflow-y-auto p-2">
+                        {[{ code: 'original', name: 'Original', nativeName: 'As it was written', flag: '📄' }, ...SUPPORTED_LANGUAGES]
+                            .filter(l => `${l.name} ${l.nativeName}`.toLowerCase().includes(languageSearch.trim().toLowerCase()))
+                            .map(l => (
+                                <button key={l.code} onClick={() => handleLanguageSelect(l.code)} aria-pressed={selectedLanguage === l.code} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-left text-sm text-text-main dark:text-white hover:bg-gray-100 dark:hover:bg-white/10">
+                                    <span aria-hidden="true">{l.flag}</span>
+                                    <span className="flex-1 font-medium">{l.name} <span className="font-normal text-text-secondary">{l.nativeName}</span></span>
+                                    {selectedLanguage === l.code && <Check size={16} className="text-forest-green dark:text-accent-herb" />}
+                                </button>
+                            ))}
+                    </div>
+                </Dialog>
+            </div>
+        )}
 
         {/* Rating Modal */}
         {isRatingOpen && (
@@ -467,7 +635,7 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
                                 <button 
                                     onClick={() => handleLinkAction('share')}
                                     className="w-14 flex items-center justify-center hover:bg-gray-50 dark:hover:bg-white/5 transition-colors text-text-secondary hover:text-forest-green dark:hover:text-accent-herb bg-gray-50/50 dark:bg-white/5"
-                                    title="Share Link via..."
+                                    data-tooltip="Share Link via..."
                                 >
                                     <Share size={20} />
                                 </button>
@@ -493,7 +661,7 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
                                 <button 
                                     onClick={() => handleTextAction('share')}
                                     className="w-14 flex items-center justify-center hover:bg-gray-50 dark:hover:bg-white/5 transition-colors text-text-secondary hover:text-forest-green dark:hover:text-accent-herb bg-gray-50/50 dark:bg-white/5"
-                                    title="Share Text via..."
+                                    data-tooltip="Share Text via..."
                                 >
                                     <Share size={20} />
                                 </button>
@@ -515,7 +683,7 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
                             <>
                                 <img 
                                     src={db.resolveImageUrl(recipe.image)} 
-                                    alt={recipe.name}
+                                    alt={displayedTitle}
                                     className="absolute inset-0 w-full h-full object-cover"
                                     referrerPolicy="no-referrer"
                                     onError={() => setImageError(true)}
@@ -532,7 +700,7 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
                                     <span className="px-2 py-1 rounded bg-forest-green/80 backdrop-blur-sm text-xs font-semibold text-white uppercase tracking-wider flex items-center gap-1">
                                         <Users size={12} />
                                         {mergedTenantIds && mergedTenantIds.length > 0 
-                                            ? mergedTenantIds.map(tid => availableSessions.find(s => s.id === tid)?.name || 'Unknown').join(', ')
+                                             ? mergedTenantIds.map(tid => availableSessions.find(s => s.id === tid)?.name || 'Unknown').join(', ')
                                             : recipe.tenantIds && recipe.tenantIds.length > 0 
                                                 ? recipe.tenantIds.map(tid => availableSessions.find(s => s.id === tid)?.name || 'Unknown').join(', ')
                                                 : availableSessions.find(s => s.id === recipe.familyId)?.name || 'Family'
@@ -540,7 +708,7 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
                                     </span>
                                 )}
                                 <span className={`${chipColors} px-2 py-1 rounded text-xs font-semibold uppercase tracking-wider`}>{recipe.category}</span>
-                                {recipe.tags.slice(0, 3).map(tag => (
+                                {displayedTags.slice(0, 3).map(tag => (
                                     <span key={tag} className={`${chipColors} px-2 py-1 rounded text-xs font-semibold uppercase tracking-wider`}>{tag}</span>
                                 ))}
                                 {recipe.archived && (
@@ -549,7 +717,7 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
                                     </span>
                                 )}
                             </div>
-                            <h1 className={`${hasPhoto ? 'text-white drop-shadow-sm' : 'text-text-main dark:text-white'} text-3xl md:text-5xl font-bold font-display leading-tight`}>{recipe.name}</h1>
+                            <h1 className={`${hasPhoto ? 'text-white drop-shadow-sm' : 'text-text-main dark:text-white'} text-3xl md:text-5xl font-bold font-display leading-tight`}>{displayedTitle}</h1>
                             <div className={`flex items-center gap-2 text-sm ${hasPhoto ? 'text-white' : 'text-text-main dark:text-white'}`}>
                                 <div className={`flex ${hasPhoto ? 'text-yellow-400' : 'text-yellow-600 dark:text-yellow-400'}`}>
                                     {[1,2,3,4,5].map(i => (
@@ -560,10 +728,36 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
                                     {avgRating > 0 ? `${avgRating.toFixed(1)}/10 (${reviewCount})` : 'No ratings'}
                                 </span>
                             </div>
-                            <p className={`${hasPhoto ? 'text-gray-100' : 'text-text-main dark:text-gray-200'} text-sm md:text-base max-w-2xl line-clamp-2 mt-2`}>{recipe.description}</p>
+                            <p className={`${hasPhoto ? 'text-gray-100' : 'text-text-main dark:text-gray-200'} text-sm md:text-base max-w-2xl line-clamp-2 mt-2`}>{displayedDescription}</p>
                         </div>
                     </div>
                 </div>
+
+                {/* Translation Info Banner */}
+                {selectedLanguage !== 'original' && (
+                    <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl bg-forest-green/10 dark:bg-accent-herb/15 border border-forest-green/20 dark:border-accent-herb/30 text-xs sm:text-sm animate-in fade-in duration-200">
+                        <div className="flex items-center gap-2.5 text-forest-green dark:text-accent-herb font-medium">
+                            <Globe size={18} className="shrink-0" />
+                            <span>
+                                Translated to <strong>{SUPPORTED_LANGUAGES.find(l => l.code === selectedLanguage)?.name}</strong> {SUPPORTED_LANGUAGES.find(l => l.code === selectedLanguage)?.flag}
+                            </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                            <button
+                                onClick={() => handleLanguageSelect('original')}
+                                className="px-3 py-1 rounded-lg bg-white dark:bg-black/30 hover:bg-gray-100 dark:hover:bg-black/50 text-text-main dark:text-white font-semibold text-xs transition-colors border border-border-thin dark:border-border-dark shadow-xs"
+                            >
+                                View Original
+                            </button>
+                            <button
+                                onClick={() => setIsLanguagePickerOpen(true)}
+                                className="px-3 py-1 rounded-lg bg-forest-green dark:bg-accent-herb hover:opacity-90 text-white dark:text-black font-semibold text-xs transition-colors shadow-xs"
+                            >
+                                Change Language
+                            </button>
+                        </div>
+                    </div>
+                )}
 
                 {/* Stats & Actions Row */}
                 <div className="flex flex-col md:flex-row gap-6 justify-between items-start md:items-center">
@@ -597,12 +791,12 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
 
                     {/* Actions */}
                     <div className="flex gap-3 w-full md:w-auto items-center">
-                        <button onClick={() => setIsCookMode(true)} className="flex items-center gap-2 bg-forest-green hover:bg-green-900 text-white font-medium py-2 px-6 rounded-xl transition-all group shadow-sm h-[50px] whitespace-nowrap">
+                        <button onClick={() => setIsCookMode(true)} className="flex items-center gap-2 bg-forest-green hover:bg-green-900 text-white font-medium py-2 px-6 rounded-xl transition-all group shadow-sm h-[50px] whitespace-nowrap" data-tooltip="Start Cooking Mode">
                             <CirclePlay size={24} />
                             <span className="text-sm">Start Cooking</span>
                         </button>
                         
-                        <button onClick={() => setIsShareOpen(true)} className="flex flex-col items-center justify-center gap-1 min-w-[64px] group rounded-xl hover:bg-gray-100 dark:hover:bg-white/10 p-2 transition-colors">
+                        <button onClick={() => setIsShareOpen(true)} className="flex flex-col items-center justify-center gap-1 min-w-[64px] group rounded-xl hover:bg-gray-100 dark:hover:bg-white/10 p-2 transition-colors" data-tooltip="Share Recipe">
                             <div className="rounded-full p-1">
                                 <Share2 size={24} className="text-text-main dark:text-white" />
                             </div>
@@ -647,6 +841,7 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
                                         onClick={() => adjustServings(-1)}
                                         className="w-10 h-full flex items-center justify-center text-text-secondary hover:text-forest-green dark:hover:text-accent-herb hover:bg-gray-50 dark:hover:bg-white/10 transition-colors border-r border-accent-herb dark:border-white/10"
                                         aria-label="Decrease servings"
+                                        data-tooltip="Decrease servings"
                                      >
                                         <Minus size={20} />
                                      </button>
@@ -668,6 +863,7 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
                                         onClick={() => adjustServings(1)}
                                         className="w-10 h-full flex items-center justify-center text-text-secondary hover:text-forest-green dark:hover:text-accent-herb hover:bg-gray-50 dark:hover:bg-white/10 transition-colors border-l border-accent-herb dark:border-white/10"
                                         aria-label="Increase servings"
+                                        data-tooltip="Increase servings"
                                      >
                                         <Plus size={20} />
                                      </button>
@@ -708,7 +904,7 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
                          </div>
 
                          {/* Add to List Button */}
-                         <button onClick={addToShoppingList} className="w-full flex items-center justify-center gap-2 bg-forest-green hover:bg-green-900 text-white font-bold py-3 px-4 rounded-xl transition-all active:scale-[0.98] shadow-sm">
+                         <button onClick={addToShoppingList} className="w-full flex items-center justify-center gap-2 bg-forest-green hover:bg-green-900 text-white font-bold py-3 px-4 rounded-xl transition-all active:scale-[0.98] shadow-sm" data-tooltip="Add unchecked ingredients to Shopping List">
                             <ShoppingCart size={20} /> 
                             <span className="whitespace-nowrap">Add to List</span>
                         </button>

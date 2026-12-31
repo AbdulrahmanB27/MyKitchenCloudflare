@@ -1,11 +1,25 @@
+import { build } from 'esbuild';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { createD1, createR2 } from './d1.mjs';
+
+// One file, as Cloudflare gets it. This fails when something in the worker needs a real computer, like "fs".
+let bundled;
+async function bundle() {
+    const outfile = join(mkdtempSync(join(tmpdir(), 'mykitchen-worker-')), 'worker.mjs');
+    await build({ entryPoints: ['worker.ts'], bundle: true, format: 'esm', platform: 'browser', conditions: ['workerd', 'worker'], outfile, logLevel: 'error' });
+    return pathToFileURL(outfile).href;
+}
 
 // Each server gets its own copy of the Worker module, because the Worker remembers
 // "the tables are ready" for as long as the module lives.
 let copies = 0;
 
 export async function createServer(options = {}) {
-    const worker = (await import(`../../worker.ts?copy=${++copies}`)).default;
+    bundled ??= bundle();
+    const worker = (await import(`${await bundled}?copy=${++copies}`)).default;
     const env = { DB: createD1(), IMAGES: createR2(), ...options.env };
     const pending = [];
     const ctx = { waitUntil: (p) => { pending.push(p); }, passThroughOnException() {} };

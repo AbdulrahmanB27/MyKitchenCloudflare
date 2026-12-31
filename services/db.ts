@@ -5,6 +5,7 @@ import { STORE_RECIPES, STORE_SHOPPING, STORE_PLANS, STORE_SETTINGS, STORE_RESTA
 import { config } from '../config';
 import { v4 as uuidv4 } from 'uuid';
 import { Capacitor } from '@capacitor/core';
+import { parseAmount } from '../utils/amounts';
 
 
 // Detect Capacitor environments / localhost non-web hosts
@@ -684,8 +685,60 @@ export const getAllReviews = async (): Promise<Review[]> => {
 
 // --- Recipes ---
 
+export const normalizeRecipeStructure = (recipe: Recipe): Recipe => {
+    if (!recipe || typeof recipe !== 'object') return recipe;
+    const cleaned = { ...recipe };
+
+    // Normalize category to valid RecipeCategory ('Entrees' | 'Sides' | 'Desserts')
+    if (cleaned.category !== 'Entrees' && cleaned.category !== 'Sides' && cleaned.category !== 'Desserts') {
+        const rawCat = String(cleaned.category || '').toLowerCase();
+        if (rawCat.includes('dessert') || rawCat.includes('sweet') || rawCat.includes('bake')) {
+            cleaned.category = 'Desserts';
+        } else if (rawCat.includes('side') || rawCat.includes('appetizer') || rawCat.includes('snack') || rawCat.includes('salad') || rawCat.includes('drink')) {
+            cleaned.category = 'Sides';
+        } else {
+            cleaned.category = 'Entrees';
+        }
+    }
+
+    // Normalize ingredients (ensure item and amount are always populated even if saved with name/quantity)
+    if (Array.isArray(cleaned.ingredients)) {
+        cleaned.ingredients = cleaned.ingredients.map((ing: any, idx: number) => {
+            if (typeof ing === 'string') {
+                return { id: `ing-${idx}`, item: ing, amount: 0, unit: '' };
+            }
+            const itemText = String(ing.item || ing.name || '').trim();
+            const rawUnit = String(ing.unit || '').trim();
+            const cleanUnit = (rawUnit.toLowerCase() === 'unit' || rawUnit.toLowerCase() === 'none') ? '' : rawUnit;
+            return {
+                ...ing,
+                id: ing.id || `ing-${idx}`,
+                item: itemText,
+                amount: parseAmount(ing.amount ?? ing.quantity),
+                unit: cleanUnit,
+            };
+        });
+    }
+
+    // Normalize instructions (ensure id and text are populated)
+    if (Array.isArray(cleaned.instructions)) {
+        cleaned.instructions = cleaned.instructions.map((step: any, idx: number) => {
+            if (typeof step === 'string') {
+                return { id: `ins-${idx}`, text: step };
+            }
+            return {
+                ...step,
+                id: step.id || `ins-${idx}`,
+                text: String(step.text || '').trim(),
+            };
+        });
+    }
+
+    return cleaned;
+};
+
 export const getAllRecipes = async (): Promise<Recipe[]> => {
-    const allRecipes = await idb.getAll<Recipe>(STORE_RECIPES);
+    const allRecipes = (await idb.getAll<Recipe>(STORE_RECIPES)).map(normalizeRecipeStructure);
     const sessions = getSavedSessions();
     const allowedTenants = sessions.map(s => s.id);
 
@@ -739,14 +792,15 @@ export const getAllRecipes = async (): Promise<Recipe[]> => {
                 await idb.put(STORE_RECIPES, updated);
             }
         }
-        return idb.getAll<Recipe>(STORE_RECIPES); // Return fresh data
+        return (await idb.getAll<Recipe>(STORE_RECIPES)).map(normalizeRecipeStructure); // Return fresh data
     }
 
     return recipes;
 };
 
 export const getRecipe = async (id: string): Promise<Recipe | undefined> => {
-    const r = await idb.getOne<Recipe>(STORE_RECIPES, id);
+    const raw = await idb.getOne<Recipe>(STORE_RECIPES, id);
+    const r = raw ? normalizeRecipeStructure(raw) : undefined;
     if (r && (r as any).reviews && Array.isArray((r as any).reviews) && (r as any).reviews.length > 0) {
         // Migrate single recipe on read
         const oldReviews = (r as any).reviews as any[];
@@ -798,11 +852,11 @@ export const getSharedRecipe = async (recipeId: string, token?: string | null): 
     const res = await fetch(`${getApiBase()}${path}`);
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || "This recipe can't be opened right now. Try again in a minute.");
-    return data;
+    return normalizeRecipeStructure(data);
 };
 
 export const normalizeRecipeImages = (recipe: Recipe): Recipe => {
-    const cleaned = { ...recipe };
+    const cleaned = normalizeRecipeStructure(recipe);
     if (cleaned.image && typeof cleaned.image === 'string') {
         const m = cleaned.image.match(/\/api\/images\?key=([a-zA-Z0-9._-]+)/);
         if (m) {

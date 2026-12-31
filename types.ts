@@ -181,6 +181,43 @@ export interface Vote {
   createdAt: number;
 }
 
+export type AIProvider = 'gemini' | 'openai' | 'claude';
+
+export interface AISettings {
+  enabled: boolean;
+  provider?: AIProvider; // 'gemini' (default & recommended) | 'openai' | 'claude'
+  apiKey?: string; // Gemini API Key
+  openaiApiKey?: string; // OpenAI API Key
+  claudeApiKey?: string; // Claude (Anthropic) API Key
+  instagramCookie?: string; // Optional session cookie for automated Instagram video downloading
+  features: {
+    videoExtraction: boolean;
+    fridgeScanning: boolean;
+    ingredientNormalization: boolean;
+    recipeSuggestions: boolean;
+    voiceAssistant: boolean;
+  };
+}
+
+export type BackupFrequency = 'onChange' | 'hourly' | '6hours' | '12hours' | 'daily' | 'weekly' | 'monthly' | 'manual';
+
+export interface DirectoryBackupSettings {
+  enabled: boolean;
+  folderName?: string;
+  frequency: BackupFrequency;
+  familyScope?: 'all' | 'private' | string;
+  familyScopeName?: string;
+  includeReviews?: boolean;
+  includePlansAndShopping?: boolean;
+  limitEnabled?: boolean;
+  limitCount?: number;
+  lastBackupTime?: number;
+  lastBackupStatus?: 'success' | 'error';
+  lastErrorMessage?: string;
+  lastBackupCount?: number;
+  lastBackupType?: 'auto' | 'manual';
+}
+
 export interface AppSettings {
   theme: 'light' | 'dark' | 'system';
   autoSync: boolean;
@@ -188,6 +225,8 @@ export interface AppSettings {
   enableRestaurants?: boolean;
   compactMobileView?: boolean;
   enableExperimentalVoice?: boolean;
+  ai?: AISettings;
+  directoryBackup?: DirectoryBackupSettings;
 }
 
 export interface AppConfig {

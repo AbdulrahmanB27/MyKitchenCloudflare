@@ -44,7 +44,7 @@ const SortMenu: React.FC<SortMenuProps> = ({ options, currentSort, onSortChange,
                 ? 'text-forest-green dark:text-accent-herb' 
                 : 'text-text-secondary hover:text-text-main dark:hover:text-white'
         }`}
-        title={`Sort by: ${currentLabel}`}
+        data-tooltip={`Sort by: ${currentLabel}`}
       >
         <ArrowUpDown size={20} />
       </button>

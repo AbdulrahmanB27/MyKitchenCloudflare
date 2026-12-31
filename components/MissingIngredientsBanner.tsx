@@ -49,7 +49,7 @@ const MissingIngredientsBanner: React.FC<MissingIngredientsBannerProps> = ({ mis
         <button 
           onClick={onDismiss}
           className="p-1.5 hover:bg-black/10 rounded-full transition-colors ml-1"
-          title="Dismiss"
+          data-tooltip="Dismiss"
         >
           <X size={18} />
         </button>

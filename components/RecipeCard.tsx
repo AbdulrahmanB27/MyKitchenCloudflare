@@ -58,6 +58,7 @@ const RecipeCard: React.FC<RecipeCardProps> = ({ recipe, onClick, onToggleFavori
           aria-label={`Favorite: ${recipe.name}`}
           aria-pressed={!!recipe.favorite}
           className={`absolute ${compact ? 'top-1.5 right-1.5 p-1.5' : 'top-3 right-3 p-2'} bg-white/90 dark:bg-black/50 backdrop-blur-sm rounded-full shadow-sm hover:bg-white dark:hover:bg-black/70 transition-colors z-10`}
+          data-tooltip={recipe.favorite ? "Favorited (Click to remove)" : "Add to favorites"}
         >
           <Heart 
             size={compact ? 16 : 20} 

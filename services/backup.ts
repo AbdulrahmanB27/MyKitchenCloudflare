@@ -38,6 +38,14 @@ const readJson = <T>(text: string | null, fallback: T): T => {
 };
 
 // Everything on this device, ready to save as a file
+// People send backups to each other, so their API keys stay out, and so does the folder on this computer
+const withoutSecrets = (settings: AppSettings): AppSettings => {
+    const { ai, directoryBackup, ...rest } = settings;
+    if (!ai) return rest;
+    const { apiKey, openaiApiKey, claudeApiKey, instagramCookie, ...choices } = ai;
+    return { ...rest, ai: choices };
+};
+
 export const createBackup = async (): Promise<Backup> => {
     const [recipes, reviews, mealPlans, shoppingList, restaurants, settings] = await Promise.all([
         db.getAllRecipes(), db.getAllReviews(), db.getMealPlans(), db.getShoppingList(), db.getRestaurants(), db.getSettings()
@@ -48,7 +56,7 @@ export const createBackup = async (): Promise<Backup> => {
         if (notes) cookNotes[id] = notes;
     }
     return {
-        version: 2, timestamp: Date.now(), recipes, reviews, mealPlans, shoppingList, restaurants, settings, cookNotes,
+        version: 2, timestamp: Date.now(), recipes, reviews, mealPlans, shoppingList, restaurants, settings: withoutSecrets(settings), cookNotes,
         archivedRestaurants: readJson(db.safeGetItem(ARCHIVED_PLACES_KEY), []),
         availableIngredients: db.getAvailableIngredients()
     };
@@ -139,7 +147,9 @@ export const restoreBackup = async (text: string): Promise<RestoreResult> => {
     }
     if (lists.settings && typeof lists.settings === 'object') {
         // Only settings someone chose, so the defaults can still change later
-        result.settings = { ...await idb.getOne<AppSettings>(STORE_SETTINGS, 'config'), ...lists.settings } as AppSettings;
+        const current = await idb.getOne<AppSettings>(STORE_SETTINGS, 'config');
+        result.settings = { ...current, ...lists.settings } as AppSettings;
+        if (current?.ai && lists.settings.ai) result.settings.ai = { ...current.ai, ...lists.settings.ai }; // The keys aren't in a backup
         await db.saveSettings(result.settings);
     }
     for (const event of ['recipes-updated', 'shopping-updated', 'plans-updated', 'restaurants-updated']) window.dispatchEvent(new Event(event));

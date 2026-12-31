@@ -515,6 +515,7 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
                             : 'bg-white dark:bg-card-dark text-text-main dark:text-white border-border-thin dark:border-border-dark hover:bg-gray-100 dark:hover:bg-white/10'
                     }`}
                     title="Translate Recipe"
+                    aria-label="Translate recipe"
                     disabled={isTranslating}
                 >
                     {isTranslating ? (
@@ -527,11 +528,8 @@ const RecipeDetail: React.FC<RecipeDetailProps> = ({ recipeId, mergedTenantIds, 
                             ? 'Translate' 
                             : `${SUPPORTED_LANGUAGES.find(l => l.code === selectedLanguage)?.flag || '🌐'} ${SUPPORTED_LANGUAGES.find(l => l.code === selectedLanguage)?.name || 'Translated'}`}
                     </span>
-                    <span className="sm:hidden">
-                        {selectedLanguage === 'original' 
-                            ? 'Translate' 
-                            : (SUPPORTED_LANGUAGES.find(l => l.code === selectedLanguage)?.flag || '🌐')}
-                    </span>
+                    {/* On a phone the word would push the recipe's name out of the bar */}
+                    {selectedLanguage !== 'original' && <span className="sm:hidden">{SUPPORTED_LANGUAGES.find(l => l.code === selectedLanguage)?.flag || '🌐'}</span>}
                 </button>
                 <button onClick={toggleArchive} className={`flex items-center gap-1 px-3 py-1.5 rounded-full hover:bg-gray-100 dark:hover:bg-white/10 text-sm font-medium ${recipe.archived ? 'text-forest-green dark:text-accent-herb' : ''} transition-colors`} data-tooltip={recipe.archived ? "Unarchive" : "Archive"}>
                     {recipe.archived ? <ArchiveRestore size={18} /> : <Archive size={18} />}

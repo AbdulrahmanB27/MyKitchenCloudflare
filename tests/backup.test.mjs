@@ -63,3 +63,17 @@ test('importing puts family recipes back in the family, and never replaces a new
     const onServer = (await server.call('/api/recipes', { token: a.token })).data.map((r) => [r.name, r.deleted]).sort();
     assert.deepEqual(onServer, [['Bread', undefined], ['Newer name', undefined]]);
 });
+
+test("API keys stay out of a backup, and importing one doesn't remove them", async () => {
+    const server = await createServer();
+    const device = await createDevice(server);
+    const features = { videoExtraction: true, fridgeScanning: false, ingredientNormalization: true, recipeSuggestions: true, voiceAssistant: true };
+    await device.db.saveSettings({ theme: 'dark', ai: { enabled: true, apiKey: 'my-secret-key', instagramCookie: 'my-secret-cookie', features }, directoryBackup: { enabled: true, frequency: 'daily', folderName: 'Backups' } });
+    const file = JSON.stringify(await device.db.backup.createBackup());
+    assert.doesNotMatch(file, /my-secret|Backups/);
+    assert.deepEqual(JSON.parse(file).settings.ai, { enabled: true, features });
+
+    const { settings } = await device.db.backup.restoreBackup(file);
+    assert.equal(settings.ai.apiKey, 'my-secret-key');
+    assert.equal(settings.directoryBackup.folderName, 'Backups');
+});

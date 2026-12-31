@@ -32,6 +32,7 @@ import { KitchenTimer } from './utils/timers';
 import { createSampleRecipes } from './utils/sampleRecipes';
 import { isDialogOpen } from './components/Dialog';
 import { AIVideoImportModal } from './components/AIVideoImportModal';
+import { clearRecipeTranslationCache } from './services/recipeTranslation';
 import { checkAndRunAutoDirectoryBackup } from './services/localDirectoryBackup';
 
 const getRecipeSignature = (r: Recipe) => {
@@ -795,6 +796,7 @@ const App: React.FC = () => {
       
       const recipeToSave = { ...recipe };
       delete recipeToSave.mergedIds;
+      mergedIds.forEach(clearRecipeTranslationCache);
 
       const validFamilyIds = new Set<string>(recipeToSave.tenantIds || []);
       if (recipeToSave.familyId) validFamilyIds.add(recipeToSave.familyId);

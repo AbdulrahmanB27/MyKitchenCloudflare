@@ -6,6 +6,7 @@ A push to `main` puts the site live: Cloudflare builds it and deploys `worker.ts
 
 - **`worker.ts` is the only server.** Every `/api` route lives there, with help from `server/`. It runs on Cloudflare, so no Node modules like `fs`, `path` or `child_process`.
 - **`server.ts` only runs it on a computer or in AI Studio's preview.** It hands every `/api` request to `worker.ts`. A route added to `server.ts` works in the preview and is missing on the live site, so never add one there.
+- **The preview uses real family data.** Signing in, recipes and photos go to the live site from there (`defaultBackendUrl` in `config.ts`). Only the AI features and imports run on the preview's own server. Don't sign in to a real family to test a delete.
 - **The database makes itself.** `worker.ts` adds missing tables and columns on the first request. Change it there, and never drop or rewrite a table. `migrations/schema.sql` deletes everything before it starts: never run it on the live database.
 
 ## AI keys

@@ -7,6 +7,9 @@ import { getApiBase } from './db';
 
 export type { ImportResult };
 
+// "npm run dev", which is also AI Studio's preview, answers these itself, so a change to the server shows there right away
+const getAIBase = (): string => (import.meta as any).env?.DEV ? '/api' : getApiBase();
+
 export interface MealSuggestion {
   title: string;
   description: string;
@@ -51,7 +54,7 @@ async function ask<T>(path: string, body: object, settings?: AppSettings, signal
   let text: string;
   let isOk: boolean;
   try {
-    const response = await fetch(getApiBase() + path, { method: 'POST', headers: { 'Content-Type': 'application/json', ...getHeaders(settings) }, body: JSON.stringify(body), signal });
+    const response = await fetch(getAIBase() + path, { method: 'POST', headers: { 'Content-Type': 'application/json', ...getHeaders(settings) }, body: JSON.stringify(body), signal });
     [isOk, text] = [response.ok, await response.text()];
   } catch (e: any) {
     if (e?.name === 'AbortError') throw e;
@@ -71,7 +74,7 @@ async function ask<T>(path: string, body: object, settings?: AppSettings, signal
 
 export async function getAIStatus(): Promise<AIStatus | null> {
   try {
-    return await (await fetch(`${getApiBase()}/ai/status`)).json();
+    return await (await fetch(`${getAIBase()}/ai/status`)).json();
   } catch {
     return null;
   }
